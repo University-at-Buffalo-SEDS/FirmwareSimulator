@@ -1748,9 +1748,9 @@ Its all-current Linux linked run must still pass before a longer soak.
 
 The hardware-fill profile now requires sustained radio control rounds at every
 ten-second sample boundary, including after discovery timeouts. Each round
-alternates underglow and sends a non-actuating FC ValidateMeasms command
-(it re-sets the default-on Measm_Reports option; the EvaluationRelax command
-used before is retired), requiring actual transmissions and destination
+alternates underglow and sends a non-actuating FC FcSdRetry command
+(byte 33: it only re-attempts a failed SD mount; the EvaluationRelax and
+ValidateMeasms commands used before are retired), requiring actual transmissions and destination
 receipts within 500 ms. Missing
 late rounds fail the run. The transport remains native Pi Ethernet UDP discovery
 and framed TCP to the one gateway-side Pico-Fi at 1 Mbaud; the AV-bay radio UART
