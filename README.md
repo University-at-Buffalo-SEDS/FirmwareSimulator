@@ -127,23 +127,28 @@ bash scripts/test-image.sh firmware-simulator:local
 `build.py image` labels the image with the checkout's commit
 (`org.opencontainers.image.revision`, `-dirty` for uncommitted changes) and its
 UTC commit time (`edu.buffalo.seds.firmware-sim.commit-time`). Board runners
-reuse local tags such as `local-dev-v0.4.15` across simulator revisions; they
+reuse local tags such as `local-dev-v0.4.16` across simulator revisions; they
 read these labels and refuse an image older than the simulator revision their
 layout requires. A plain `docker build` must pass the same values with
 `--build-arg SOURCE_REVISION=... --build-arg SOURCE_COMMIT_TIME=...`; without
 them the labels are empty and runners fall back to the image creation time.
 
-The image builds the GroundStation backend from dev with its version4 SEDSnet
-selector. GroundStation's one binary holds every station mode: the image builds
+The image builds the GroundStation backend from a pinned GroundStation26 dev
+commit (`GROUNDSTATION_REF`) with a pinned SEDSnet release
+(`GROUNDSTATION_SEDSNET_RELEASE`, currently 8.1.0, the release on SEDSnet main
+that the boards build against). Both are pinned rather than floating so a
+rebuild cannot silently reuse a cached backend layer from an older dev; bump
+them, and the package version, when GroundStation or the SEDSnet wire format
+moves. GroundStation's one binary holds every station mode: the image builds
 it with `--features firmware_sim` and starts it in HITL through
 `ENV GS_STATION_MODE=hitl` (override the variable in a host node's `env` to pick
 `normal`, `test_fire` or `testing`). A GroundStation ref that still has the
 legacy `hitl_mode` Cargo feature is built with `--features hitl_mode` as before.
-Reproducible release checks can supply `GROUNDSTATION_REF` and
-`GROUNDSTATION_SEDSNET_RELEASE` as Docker build arguments. Test AMD64 and ARM64
+Other GroundStation refs or SEDSnet releases can be selected with the
+`GROUNDSTATION_REF` and `GROUNDSTATION_SEDSNET_RELEASE` Docker build arguments. Test AMD64 and ARM64
 images on their native hosts before publishing the combined release manifest.
 
-Candidate host builds can verify their actual Cargo selection with `python3 scripts/verify-sedsnet-source.py --workspace /path/to/GroundStation26 --source /path/to/SEDSnet --update-lock`. Run subsequent Cargo checks with the same path-patch configuration. Image tests read the bundled SDK source proof; `EXPECTED_SEDSNET_VERSION=4.2.4` requires that exact version.
+Candidate host builds can verify their actual Cargo selection with `python3 scripts/verify-sedsnet-source.py --workspace /path/to/GroundStation26 --source /path/to/SEDSnet --update-lock`. Run subsequent Cargo checks with the same path-patch configuration. Image tests read the bundled SDK source proof; `EXPECTED_SEDSNET_VERSION=8.1.0` requires that exact version.
 
 Version 0.4.14 validation and publication are tracked in the [manual image record](docs/qualification-status.md).
 

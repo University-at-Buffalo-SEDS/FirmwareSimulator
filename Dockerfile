@@ -3,8 +3,13 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git libudev-dev pkg-config cmake \
     && rm -rf /var/lib/apt/lists/*
 ARG GROUNDSTATION_REPOSITORY=https://github.com/University-at-Buffalo-SEDS/GroundStation26.git
-ARG GROUNDSTATION_REF=dev
-ARG GROUNDSTATION_SEDSNET_RELEASE=
+# Pinned so a rebuild never reuses a cached GroundStation layer built from an
+# older dev: a floating "dev" ref leaves this RUN line unchanged, Docker reuses
+# the stale layer, and its backend rejects every frame of a newer SEDSnet wire
+# format (recv_packet InvalidType). Bump both pins together with the boards'
+# SEDSnet (main) and GroundStation26 dev.
+ARG GROUNDSTATION_REF=c2dd32ed0cd750ac07fe7cce8b3696007612d61c
+ARG GROUNDSTATION_SEDSNET_RELEASE=8.1.0
 ARG GROUNDSTATION_SEDSNET_GIT_REV=
 RUN git init /groundstation \
     && git -C /groundstation remote add origin "${GROUNDSTATION_REPOSITORY}" \
