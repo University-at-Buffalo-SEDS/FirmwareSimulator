@@ -69,6 +69,19 @@ contracts cover FIFO saturation, cancellation/reuse, reset, and serialization
 between controllers. An aborted/reused slot cannot complete its replacement
 from an obsolete request; pending host storage is bounded per controller/slot.
 
+Receivers observe a link's frames in the order the wire finishes them. The
+scheduler's timer fires on the owning machine's CPU thread (a timestamp inside
+the quantum) while that CPU runs, but on the time-source thread (the quantum
+boundary) while it sleeps, and the hub orders deliveries by that timestamp.
+Completing frames directly therefore let a frame stamped at a boundary arrive
+after a later frame stamped inside the quantum: a two-frame packet's LAST
+before its FIRST, dropped at reassembly as an orphan plus a restarted slot
+(about 15 per 16 s full-bay run at each fill-CAN receiver). Completions now run
+in the nearest synced state, in completion order, so delivery order matches
+the wire and frames land at most one quantum later. A passive capture
+(`FIRMWARE_SIM_CAN_TRACE_DIR`) of a transmitter and a receiver shows any
+reversal directly.
+
 The wire uses conservative stuffing for the boards' extended-ID CAN FD frames
 without BRS. It does not implement identifier-priority arbitration, electrical
 noise, retransmission timing, or arbitrary bit-rate switching. Unassigned

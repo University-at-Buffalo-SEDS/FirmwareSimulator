@@ -289,6 +289,7 @@ namespace Antmicro.Renode.Peripherals.CAN
         private sealed class WireScheduler : Antmicro.Renode.Peripherals.IPeripheral
         {
             public WireScheduler(IMachine machine) {
+                this.machine = machine;
                 timer = new LimitTimer(machine.ClockSource, 1000000, this, "canWire",
                     limit: 1, direction: Direction.Ascending, enabled: false, eventEnabled: true);
                 timer.LimitReached += Tick;
@@ -310,7 +311,20 @@ namespace Antmicro.Renode.Peripherals.CAN
                 timer.Enabled = true;
             }
             private void Tick() {
-                if(active != null) { active.Complete(); active = null; }
+                if(active != null) {
+                    // The wire finishes frames one at a time, so receivers must
+                    // observe them in that order. This callback runs on the
+                    // CPU thread (an intra-quantum timestamp) while the CPU
+                    // executes, but on the time-source thread (the quantum
+                    // boundary) while it sleeps; the hub orders deliveries by
+                    // that timestamp, so a frame stamped at the boundary could
+                    // reach receivers after a later frame stamped inside the
+                    // quantum (a fragment's LAST before its FIRST). Hand every
+                    // completion to the synced state, in completion order.
+                    var done = active;
+                    machine.LocalTimeSource.ExecuteInNearestSyncedState(_ => done.Complete());
+                    active = null;
+                }
                 lock(queue) {
                     // TX FIFO mode preserves a controller's accepted order.
                     // Only its oldest queued slot may compete for the wire;
@@ -341,6 +355,7 @@ namespace Antmicro.Renode.Peripherals.CAN
             // The wire has at most three outstanding requests per controller,
             // enforced by TXFQS/TXBRP. This is not an unbounded host packet queue.
             private readonly LinkedList<WireRequest> queue = new LinkedList<WireRequest>();
+            private readonly IMachine machine;
             private readonly LimitTimer timer;
             private WireRequest active;
         }
