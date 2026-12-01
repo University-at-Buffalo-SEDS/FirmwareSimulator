@@ -127,7 +127,7 @@ bash scripts/test-image.sh firmware-simulator:local
 `build.py image` labels the image with the checkout's commit
 (`org.opencontainers.image.revision`, `-dirty` for uncommitted changes) and its
 UTC commit time (`edu.buffalo.seds.firmware-sim.commit-time`). Board runners
-reuse local tags such as `local-dev-v0.4.18` across simulator revisions; they
+reuse local tags such as `local-dev-v0.4.19` across simulator revisions; they
 read these labels and refuse an image older than the simulator revision their
 layout requires. A plain `docker build` must pass the same values with
 `--build-arg SOURCE_REVISION=... --build-arg SOURCE_COMMIT_TIME=...`; without
