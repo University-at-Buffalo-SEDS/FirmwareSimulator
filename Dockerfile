@@ -8,7 +8,7 @@ ARG GROUNDSTATION_REPOSITORY=https://github.com/University-at-Buffalo-SEDS/Groun
 # the stale layer, and its backend rejects every frame of a newer SEDSnet wire
 # format (recv_packet InvalidType). Bump both pins together with the boards'
 # SEDSnet (main) and GroundStation26 dev.
-ARG GROUNDSTATION_REF=c50e9268086818c51cabcce5e5260eaaa60ffc08
+ARG GROUNDSTATION_REF=7ac7af8cc90799bca36ebfb6f5d78280f61dce19
 ARG GROUNDSTATION_SEDSNET_RELEASE=9.0.0
 ARG GROUNDSTATION_SEDSNET_GIT_REV=
 RUN git init /groundstation \
