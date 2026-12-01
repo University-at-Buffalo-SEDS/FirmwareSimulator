@@ -507,8 +507,12 @@ pub fn daq_codes(kg1000_v: Option<f64>, kg50_v: f64, chamber_psi: f64) -> Vec<i6
     v
 }
 
-/// The DAQ's DAC1 as wired on the board (DAQ-Board daq_dac.c): channel c plays a table from SRAM through GPDMA1
-/// channel 10+c on a TIM7/TIM15 trigger, or holds a software value; the P10 buffer doubles it to the connector.
+/// The DAQ's DAC1 as wired on the board (DAQ-Board daq_dac.c): MCU channel m (0 = DAC1 OUT1/PA4, 1 = DAC1 OUT2/PA5)
+/// plays a table from SRAM through GPDMA1 channel 10+m on a TIM7/TIM15 trigger, or holds a software value; the P10
+/// buffer doubles it to the connector. The plant's outputs (`dac_out`, patch keys `dac1`/`dac2`, status
+/// `connector_v`) are the BOARD outputs OUT1/OUT2, as the DAQ's own interfaces number them: schematic rev A crosses
+/// the P10 nets, so OUT1 (P10 pin 5) is MCU channel 1 (PA5) and OUT2 (pin 2) MCU channel 0 (DAQ-Board
+/// Core/Inc/daq_dac_map.h).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default)]
 pub struct DacParams {
@@ -521,6 +525,8 @@ pub struct DacParams {
     pub clock_addr: Option<u32>,
     pub vref_v: f64,
     pub buffer_gain: f64,
+    /// MCU channel index (0 = DAC1 OUT1/PA4, 1 = DAC1 OUT2/PA5) behind board output c (OUTc+1).
+    pub mcu_channel: [usize; 2],
     /// Connector rail of the P10 buffer (the swapped-inputs fault latches to it or to 0 V).
     pub buffer_rail_v: f64,
 }
@@ -535,12 +541,13 @@ impl Default for DacParams {
             clock_addr: None,
             vref_v: 3.3,
             buffer_gain: 2.0,
+            mcu_channel: [1, 0],
             buffer_rail_v: 6.4,
         }
     }
 }
 
-/// DAC output voltage at the P10 connector for channel `c` (0/1) at time `t`, read from the DAQ's own registers and
+/// DAC output voltage at the P10 connector for MCU channel `c` (0/1; see `DacParams::mcu_channel`) at time `t`, read from the DAQ's own registers and
 /// table (so any waveform the firmware plays, from any table, comes through). None while the channel is off.
 pub fn dac_connector_v(o: &dyn Observe, p: &DacParams, c: usize, t: f64, starts: &mut [Option<f64>; 2], swapped: bool) -> Option<f64> {
     let cr = o.word(&p.node, p.dac_base)?;
@@ -1141,7 +1148,8 @@ impl Plant {
         let chamber = if self.faults.dead_chamber_pt { 0.0 } else { self.chamber_pa / phys::PSI_PA };
         let mut codes = daq_codes(kg1000, kg50_v, chamber);
         for c in 0..2 {
-            self.dac_out[c] = dac_connector_v(o, &cfg.dac, c, t, &mut self.dac_starts, self.p10_swapped);
+            let m = cfg.dac.mcu_channel[c].min(1);
+            self.dac_out[c] = dac_connector_v(o, &cfg.dac, m, t, &mut self.dac_starts, self.p10_swapped);
             if let Some((target, att)) = self.patch[c].clone() {
                 // an off channel leaves the patched input at 0 V (the cable replaces the sensor)
                 for (ch, pin_v) in patch_pins(&target, self.dac_out[c].unwrap_or(0.0), att).unwrap_or_default() {
@@ -1588,9 +1596,11 @@ mod tests {
         let mut plant = Plant::new(PlantConfig::default());
         let mut io = io();
         let d = DacParams::default();
-        // DC: DAC CH1 enabled, software value 2048 (1.65 V pin, 3.3 V at the connector)
-        io.1.insert(("daq".into(), d.dac_base), 1);
-        io.1.insert(("daq".into(), d.dac_base + 0x08), 2048);
+        // Board OUT1 (patch key dac1) is MCU channel 1, DAC1 OUT2 (PA5): EN2, DHR12R2, TIM15, GPDMA11.
+        assert_eq!(d.mcu_channel, [1, 0]);
+        // DC: DAC1 CH2 enabled, software value 2048 (1.65 V pin, 3.3 V at the connector)
+        io.1.insert(("daq".into(), d.dac_base), 1 << 16);
+        io.1.insert(("daq".into(), d.dac_base + 0x14), 2048);
         let code_of = |out: &[Output], ch: usize| -> Option<i64> {
             out.iter().rev().find_map(|o| match o {
                 Output::Adc { device, text, .. } if device == "mcp3564r" => text.split(',').nth(ch).and_then(|x| x.parse().ok()),
@@ -1604,12 +1614,12 @@ mod tests {
         let v = 2048.0 / 4095.0 * 3.3 * 2.0;
         assert_eq!(code_of(&out, 6), Some(mcp_code(v / 11.0)));
         // a played table: 4 samples at 1 kHz from the DAQ's SRAM through DMA, the trigger timer running
-        io.1.insert(("daq".into(), d.dac_base), 1 | (1 << 12));
-        io.1.insert(("daq".into(), d.timer_base[0]), 1);
-        io.1.insert(("daq".into(), d.timer_base[0] + 0x28), 159);
-        io.1.insert(("daq".into(), d.timer_base[0] + 0x2C), 999);
-        io.1.insert(("daq".into(), d.dma_channel_base[0] + 0x48), 16);
-        io.1.insert(("daq".into(), d.dma_channel_base[0] + 0x4C), 0x2000_1000);
+        io.1.insert(("daq".into(), d.dac_base), (1 | (1 << 12)) << 16);
+        io.1.insert(("daq".into(), d.timer_base[1]), 1);
+        io.1.insert(("daq".into(), d.timer_base[1] + 0x28), 159);
+        io.1.insert(("daq".into(), d.timer_base[1] + 0x2C), 999);
+        io.1.insert(("daq".into(), d.dma_channel_base[1] + 0x48), 16);
+        io.1.insert(("daq".into(), d.dma_channel_base[1] + 0x4C), 0x2000_1000);
         for (i, code) in [0u32, 1000, 2000, 3000].iter().enumerate() {
             io.1.insert(("daq".into(), 0x2000_1000 + 4 * i as u32), *code);
         }
