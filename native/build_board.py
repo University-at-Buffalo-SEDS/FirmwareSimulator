@@ -160,7 +160,10 @@ def ninja_link(arm: Path):
     links (e.g. FileX), and the SEDSnet build.py command."""
     text = (arm / 'build.ninja').read_text().replace('$\n', ' ')
     links = []
-    for m in re.finditer(r'^build (\S+\.elf): (C_EXECUTABLE_LINKER\S*|CXX_EXECUTABLE_LINKER\S*) (.*)$', text, re.M):
+    # LaunchCore 3 boards declare the .bin/.img byproducts on the same edge
+    # ("build X.elf X.bin X.launchcore.img | ...: C_EXECUTABLE_LINKER ...").
+    edge = r'^build (\S+\.elf)(?: [^:|\n]+)*(?: \|[^:\n]*)?: (C_EXECUTABLE_LINKER\S*|CXX_EXECUTABLE_LINKER\S*) (.*)$'
+    for m in re.finditer(edge, text, re.M):
         elf, rule, rest = m.groups()
         tail = text[m.end():m.end() + 200000].split('\nbuild ', 1)[0]
         links.append((elf, rest, tail))
