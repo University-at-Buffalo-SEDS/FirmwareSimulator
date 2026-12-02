@@ -34,7 +34,7 @@ python3 "$(dirname "${BASH_SOURCE[0]}")/../tests/watchdog-contract/run.py" --ima
 
 sdk_source="$("${docker_command[@]}" --rm --entrypoint cat "$image" /opt/firmware-sim/groundstation-sedsnet-source.txt)"
 printf '%s\n' "$sdk_source"
-grep -Eq '^SEDSnet v9\.' <<< "$sdk_source"
+grep -Eq '^SEDSnet v10\.' <<< "$sdk_source"
 if [[ -n "${EXPECTED_SEDSNET_VERSION:-}" ]]; then
     grep -Eq "^SEDSnet v${EXPECTED_SEDSNET_VERSION//./\\.}([[:space:]]|$)" <<< "$sdk_source"
 fi
