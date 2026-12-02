@@ -4,6 +4,18 @@ Machine-readable run records are kept in the external artifact archive described
 
 FirmwareSimulator is a deterministic virtual platform, not a cycle-accurate electrical model. Each run emits a `fidelity` object so CI cannot confuse modeled behavior with hardware certification.
 
+### General-purpose timer event generation
+
+Upstream Renode's `STM32_Timer` treats every TIMx_EGR write as an update
+event, so a CCxG-only write (forcing a due compare) reset CNT to 0 instead of
+setting CCxIF. `SedsStm32TriggerTimer` (U5 TIM2, G4 TIM3) passes only UG to
+the upstream model and turns CCxG into CCxIF plus its interrupt when CCxIE is
+set; SR's rc_w0 clearing covers both. DAQ's acquisition frame engine forces a
+late slot start with CC2G on its free-running 1 MHz TIM2: with the upstream
+model the counter jumped back, the next frame compare stayed seconds ahead,
+and MCP3564R sampling (KG1000/KG50) stalled for up to ~25 s whenever a scan
+ran late, as it did around the DAQ CAN outage in the recovery qualification.
+
 ### Flight Computer sensor acquisition
 
 The H523 model connects GPIO chip-selects, register-configured data-ready
