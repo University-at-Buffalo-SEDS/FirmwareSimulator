@@ -44,10 +44,14 @@ spi2: SPI.SedsStm32U5Spi @ sysbus 0x40003800
     IRQ -> nvic@60
     preinit:
         include @/opt/firmware-sim/renode/peripherals/SedsStm32U5Spi.cs
-timer2: Timers.STM32_Timer @ sysbus 0x40000000
+// TIM2 is DAQ's 1 MHz acquisition clock; its frame engine forces a due
+// compare with EGR.CC2G, which the upstream model mistook for an update.
+timer2: Timers.SedsStm32TriggerTimer @ sysbus 0x40000000
     frequency: 160000000
     initialLimit: 0xFFFFFFFF
     IRQ -> nvic@45
+    preinit:
+        include @/opt/firmware-sim/renode/peripherals/SedsStm32TriggerTimer.cs
 timer6: Timers.STM32_Timer @ sysbus 0x40001000
     frequency: 160000000
     initialLimit: 0xFFFF
