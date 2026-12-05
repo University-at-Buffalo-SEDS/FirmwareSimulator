@@ -1177,7 +1177,17 @@ impl Plant {
             let ground = self.flight.ve.hypot(self.flight.vn);
             let course = if ground > 0.1 { self.flight.ve.atan2(self.flight.vn) } else { self.flight.east.atan2(self.flight.north) }.to_degrees().rem_euclid(360.0);
             let fix = !self.faults.gps_no_fix as u8;
-            self.send(&mut out, &cfg.gps_node, "gps", format!("{lat:.7},{lon:.7},{:.1},{:.2},{course:.1},{fix},12", v.pad_msl_m + self.flight.h, ground.min(500.0)));
+            // NED velocity and the kinematic acceleration magnitude (specific force along the body axis plus
+            // gravity; 0 at rest) for NAV-PVT and the receiver's airborne <4g dynamic limits (sim_gps.c)
+            let fl = &self.flight;
+            let (vn, ve, vd) = (fl.vn, fl.ve, -fl.v);
+            let accel = if cfg.test_stand {
+                0.0
+            } else {
+                let a = [fl.f * fl.axis[0], fl.f * fl.axis[1], fl.f * fl.axis[2] - G];
+                (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
+            };
+            self.send(&mut out, &cfg.gps_node, "gps", format!("{lat:.7},{lon:.7},{:.1},{:.2},{course:.1},{fix},12,{vn:.2},{ve:.2},{vd:.2},{accel:.2}", v.pad_msl_m + self.flight.h, ground.min(500.0)));
         }
         // AB current sense (ADC1: N2O solenoid, N2 solenoid, igniter): energized loads draw current, an open
         // igniter circuit draws none (the AB's commanded-vs-sensed check sees it)
