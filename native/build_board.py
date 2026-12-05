@@ -126,7 +126,7 @@ def configure(src: Path, out: Path, a):
     deps = out / 'deps'; arm = out / 'arm'
     pins = provenance_deps(src)
     sdk_dir, sdk_ref = spec(a.sdk) if a.sdk else ((Path(pins['sdk_dir']), pins['sdk']) if pins.get('sdk_dir') else (SEDS / 'SEDSnet', 'origin/main'))
-    lc_dir, lc_ref = spec(a.launchcore) if a.launchcore else (SEDS / 'SEDSLaunchCore', pins.get('launchcore') or 'e2eea7d94245168dc63d31e160f4cb7bdc7688c3')
+    lc_dir, lc_ref = spec(a.launchcore) if a.launchcore else (SEDS / 'SEDSLaunchCore', pins.get('launchcore') or '125b7dbfc24bb26b0c782a82b4ac257d8ae9e90c')
     fx_dir, fx_ref = spec(a.filex) if a.filex else (SEDS / '.workspace-progress/firmware-public439-qualification-20261103/deps/DAQ-Board/filex-src',
                                                     pins.get('filex') or 'b93ac4ae77ee12196f15f341cffb0a9810d2484f')
     stamp = {'src': str(src), 'sdk': [str(sdk_dir), sdk_ref], 'launchcore': [str(lc_dir), lc_ref], 'filex': [str(fx_dir), fx_ref],
