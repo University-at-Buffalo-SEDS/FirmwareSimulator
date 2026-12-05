@@ -12,16 +12,19 @@
  * a host that stops reading keeps one bounded batch and messages are never spliced.
  *
  * Configured by "gps <bus>" in SIM_DEVICES; the position comes from the plant (SIM_MSG_ADC device "gps":
- * "lat,lon,alt_msl,speed_mps,course_deg,fix,sats[,vel_n,vel_e,vel_d[,accel_mps2]]"); before that the module reports
- * no fix. Without the velocity fields NAV-PVT derives N/E from speed and course and D by differencing the altitude;
+ * "lat,lon,alt_msl,speed_mps,course_deg,fix,sats[,vel_n,vel_e,vel_d[,accel_mps2[,air4g_dropout]]]"); before that
+ * the module reports no fix. Without the velocity fields NAV-PVT derives N/E from speed and course and D by differencing the altitude;
  * without the acceleration (kinematic, 0 at rest) it is the change in velocity between plant samples. NAV-PVT
  * carries the plant position moved on by that velocity since the plant's sample (the plant samples once a second,
  * the receiver may run at 4 Hz); NMEA reports the plant sample as before. Fault gps_no_fix: fix 0 from the plant.
  *
- * Dynamic model: with CFG-NAVSPG-DYNMODEL 8 (airborne <4g, as the RF firmware sets it) a plant sample beyond the
- * model's limits (GPS_AIR4G_MAX_ACCEL_MPS2, GPS_AIR4G_MAX_VSPEED_MPS) loses the fix, as a receiver tracking loop does
- * during boost, and the fix returns GPS_REACQUIRE_NS after the first sample back within them. Both NAV-PVT and NMEA
- * then report no fix. The other dynamic models (the portable default included) are not limited. */
+ * By default the fix is kept at any speed and acceleration: whether the real receiver drops its fix beyond its
+ * dynamic model's limits (it may keep a valid, noisier one) is not known, and the firmware uses any fix it reports.
+ * Fault gps_air4g_dropout (the plant's air4g_dropout flag) models the pessimistic case: with CFG-NAVSPG-DYNMODEL 8
+ * (airborne <4g, as the RF firmware sets it) a plant sample beyond GPS_AIR4G_MAX_ACCEL_MPS2 or
+ * GPS_AIR4G_MAX_VSPEED_MPS loses the fix (NAV-PVT and NMEA), and it returns GPS_REACQUIRE_NS after the first sample
+ * back within them (or after the fault clears). Without dynamic model 8 the fault has no effect. The receiver's
+ * export-control limits (about 500 m/s, very high altitude) are not modelled. */
 #include "sim.h"
 #include "main.h"
 #include <math.h>
@@ -31,8 +34,8 @@
 #include <time.h>
 
 #define GPS_DEG (3.14159265358979323846 / 180.0)
-/* Approximate u-blox airborne <4g limits (M9 integration manual, dynamic platform table): 4 g acceleration and
- * 100 m/s vertical velocity; and a short reacquisition after the dynamics come back within them. */
+/* Approximate u-blox airborne <4g limits (4 g acceleration, 100 m/s vertical velocity) and a short reacquisition
+ * after the dynamics come back within them. Used only under fault gps_air4g_dropout. */
 #define GPS_AIR4G_MAX_ACCEL_MPS2 (4.0 * 9.80665)
 #define GPS_AIR4G_MAX_VSPEED_MPS 100.0
 #define GPS_REACQUIRE_NS         2000000000ull
@@ -67,8 +70,8 @@ static struct {
 
 void sim_gps_set(const char *csv)
 {
-    double v[11] = {0}; int n = 0; const char *p = csv;
-    while (n < 11 && p && *p) { char *end; v[n] = strtod(p, &end); if (end == p) break; n++; p = *end == ',' ? end + 1 : NULL; }
+    double v[12] = {0}; int n = 0; const char *p = csv;
+    while (n < 12 && p && *p) { char *end; v[n] = strtod(p, &end); if (end == p) break; n++; p = *end == ',' ? end + 1 : NULL; }
     if (n < 6) return;
     uint64_t now = sim_now_ns();
     double vn0 = g.vn, ve0 = g.ve, vd0 = g.vd;
@@ -84,7 +87,8 @@ void sim_gps_set(const char *csv)
         : g.have_set && now > g.set_ns ? sqrt((g.vn - vn0) * (g.vn - vn0) + (g.ve - ve0) * (g.ve - ve0) + (g.vd - vd0) * (g.vd - vd0))
               / ((double)(now - g.set_ns) / 1e9) : 0.0;
     g.set_ns = now; g.have_set = 1;
-    if (g.cfg.dyn_model == 8 && (fabs(accel) > GPS_AIR4G_MAX_ACCEL_MPS2 || fabs(g.vd) > GPS_AIR4G_MAX_VSPEED_MPS)) {
+    int dropout = n >= 12 && v[11] != 0;
+    if (dropout && g.cfg.dyn_model == 8 && (fabs(accel) > GPS_AIR4G_MAX_ACCEL_MPS2 || fabs(g.vd) > GPS_AIR4G_MAX_VSPEED_MPS)) {
         g.dyn_lost = 1;
     } else if (g.dyn_lost) {
         g.dyn_lost = 0; g.reacquire_ns = now + GPS_REACQUIRE_NS;

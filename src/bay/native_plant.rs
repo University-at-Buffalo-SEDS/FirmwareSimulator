@@ -843,6 +843,10 @@ pub struct Faults {
     pub fc_sd_missing: bool,
     /// The GPS reports no fix (antenna blocked).
     pub gps_no_fix: bool,
+    /// The GPS loses its fix while the vehicle exceeds the airborne <4g dynamic model's limits (about 4 g or
+    /// 100 m/s vertical) and reacquires 2 s after it is back within them (sim_gps.c, only with dynamic model 8).
+    /// Off by default: the real NEO-M9N may keep a valid, noisier fix there.
+    pub gps_air4g_dropout: bool,
     /// The igniter circuit is open: no current when the AB energizes it.
     pub igniter_open: bool,
     /// The QD actuator jams short of its limit switch: it never trips and the QD stays connected.
@@ -1177,8 +1181,9 @@ impl Plant {
             let ground = self.flight.ve.hypot(self.flight.vn);
             let course = if ground > 0.1 { self.flight.ve.atan2(self.flight.vn) } else { self.flight.east.atan2(self.flight.north) }.to_degrees().rem_euclid(360.0);
             let fix = !self.faults.gps_no_fix as u8;
+            let air4g = self.faults.gps_air4g_dropout as u8;
             // NED velocity and the kinematic acceleration magnitude (specific force along the body axis plus
-            // gravity; 0 at rest) for NAV-PVT and the receiver's airborne <4g dynamic limits (sim_gps.c)
+            // gravity; 0 at rest) for NAV-PVT and, with fault gps_air4g_dropout, the airborne <4g limits (sim_gps.c)
             let fl = &self.flight;
             let (vn, ve, vd) = (fl.vn, fl.ve, -fl.v);
             let accel = if cfg.test_stand {
@@ -1187,7 +1192,7 @@ impl Plant {
                 let a = [fl.f * fl.axis[0], fl.f * fl.axis[1], fl.f * fl.axis[2] - G];
                 (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
             };
-            self.send(&mut out, &cfg.gps_node, "gps", format!("{lat:.7},{lon:.7},{:.1},{:.2},{course:.1},{fix},12,{vn:.2},{ve:.2},{vd:.2},{accel:.2}", v.pad_msl_m + self.flight.h, ground.min(500.0)));
+            self.send(&mut out, &cfg.gps_node, "gps", format!("{lat:.7},{lon:.7},{:.1},{:.2},{course:.1},{fix},12,{vn:.2},{ve:.2},{vd:.2},{accel:.2},{air4g}", v.pad_msl_m + self.flight.h, ground.min(500.0)));
         }
         // AB current sense (ADC1: N2O solenoid, N2 solenoid, igniter): energized loads draw current, an open
         // igniter circuit draws none (the AB's commanded-vs-sensed check sees it)
@@ -1357,6 +1362,7 @@ impl Plant {
         self.faults.radio_drop = fb("radio_drop");
         self.faults.fc_sd_missing = fb("fc_sd_missing");
         self.faults.gps_no_fix = fb("gps_no_fix");
+        self.faults.gps_air4g_dropout = fb("gps_air4g_dropout");
         self.faults.igniter_open = fb("igniter_open");
         self.faults.qd_switch_never_trips = fb("qd_switch_never_trips");
         self.faults.can_cut = faults
@@ -1455,6 +1461,7 @@ impl Plant {
                        "radio_drop": self.faults.radio_drop, "fc_sd_missing": self.faults.fc_sd_missing, "kg1000_supply_dip": self.kg1000.faults.supply_dip,
                        "kg1000_open_lead": self.kg1000.faults.open_lead, "kg50_open_lead": self.kg50.faults.open_lead,
                        "kg50_bypass": self.kg50.faults.bypass, "kg1000_bypass": self.kg1000.faults.bypass,
+                       "gps_no_fix": self.faults.gps_no_fix, "gps_air4g_dropout": self.faults.gps_air4g_dropout,
                        "qd_switch_never_trips": self.faults.qd_switch_never_trips},
             "events": self.events.iter().map(|(t, e)| json!({"t_s": round3(*t), "event": e})).collect::<Vec<_>>(),
         })

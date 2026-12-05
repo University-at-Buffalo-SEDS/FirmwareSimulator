@@ -1,9 +1,10 @@
 """The native SITL NEO-M9N (native/shim/src/sim_gps.c) honours the RF firmware's CFG-VALSET configuration.
 
-RFBoard26 neom9n_config.c sets CFG-RATE-MEAS 250 ms, CFG-SPIOUTPROT-UBX 1, CFG-MSGOUT-UBX_NAV_PVT_SPI 1 and every
+RFBoard26 neom9n_config.c sets dynamic model 8 (airborne <4g), CFG-RATE-MEAS 250 ms, CFG-SPIOUTPROT-UBX 1, CFG-MSGOUT-UBX_NAV_PVT_SPI 1 and every
 NMEA SPI output to 0, one key per VALSET, then reads UBX NAV-PVT (falling back to NMEA). The model ACKs each frame,
 applies the RAM-layer keys, emits NAV-PVT at the measurement rate from the plant's position and velocity, drops the
-NMEA sentences switched off, and with no VALSET keeps the GGA + RMC once a second it always sent.
+NMEA sentences switched off, and with no VALSET keeps the GGA + RMC once a second it always sent. Only with fault
+gps_air4g_dropout does the fix drop beyond the airborne <4g limits.
 """
 import os
 import shutil
@@ -194,14 +195,15 @@ class NativeGpsUbx(unittest.TestCase):
         self.assertEqual((cls, msg_id, fields["fixType"], fields["flags"] & 1), (0x01, 0x07, 0, 0))
         self.assertEqual((fields["year"], fields["valid"] & 0x03), (2026, 0x03), "time stays valid without a fix")
 
-    def test_airborne_4g_limits_drop_the_fix_during_boost_and_reacquire(self):
+    def boost_fix_types(self, dropout):
         commands = ["t 0", "r 300"]
         self.configure(commands)
-        samples = {  # node time (s): plant sample (accel in m/s^2, 4 g = 39.2)
-            1: "43.0,-78.78,300.0,0,0,1,12,0,0,0,0",         # on the pad: fix
-            2: "43.0,-78.78,350.0,0,0,1,12,0,0,-60,60",      # boost at 6 g
-            3: "43.0,-78.78,500.0,0,0,1,12,0,0,-150,20",     # under 4 g but climbing at 150 m/s
-            4: "43.0,-78.78,620.0,0,0,1,12,0,0,-90,9.8",     # back within the limits: reacquire 2 s on
+        flag = "," + str(dropout)
+        samples = {  # node time (s): plant sample (accel in m/s^2, 4 g = 39.2), then the gps_air4g_dropout flag
+            1: "43.0,-78.78,300.0,0,0,1,12,0,0,0,0" + flag,         # on the pad: fix
+            2: "43.0,-78.78,350.0,0,0,1,12,0,0,-60,60" + flag,      # boost at 6 g
+            3: "43.0,-78.78,500.0,0,0,1,12,0,0,-150,20" + flag,     # under 4 g but climbing at 150 m/s
+            4: "43.0,-78.78,620.0,0,0,1,12,0,0,-90,9.8" + flag,     # back within the limits: reacquire 2 s on
         }
         reads = [1.0, 2.0, 3.0, 4.0, 5.0, 5.75, 6.0, 6.25]
         for t in reads:
@@ -217,17 +219,32 @@ class NativeGpsUbx(unittest.TestCase):
             fields = pvt(payload)
             self.assertEqual(fields["flags"] & 1, 1 if fields["fixType"] == 3 else 0)
             fixes.append(fields["fixType"])
-        self.assertEqual(fixes, [3, 0, 0, 0, 0, 0, 3, 3])
+        return fixes
+
+    def test_fix_kept_through_boost_by_default(self):
+        self.assertEqual(self.boost_fix_types(0), [3] * 8, "no fault: a fix at 6 g and 150 m/s")
+
+    def test_air4g_dropout_fault_drops_the_fix_during_boost_and_reacquires(self):
+        self.assertEqual(self.boost_fix_types(1), [3, 0, 0, 0, 0, 0, 3, 3])
+
+    def test_clearing_the_fault_reacquires(self):
+        commands = ["t 0", "r 300"]
+        self.configure(commands)
+        boost = "43.0,-78.78,350.0,0,0,1,12,0,0,-60,60,"
+        commands += ["t 1000000000", "set " + boost + "1", "r 300", "t 2000000000", "set " + boost + "0", "r 300",
+                     "t 4000000000", "r 300"]
+        fixes = [pvt(frames(chunk)[0][3])["fixType"] for chunk in self.run_script(commands)[-3:]]
+        self.assertEqual(fixes, [0, 0, 3])
 
     def test_dynamic_limits_reach_nmea_and_apply_only_to_airborne_4g(self):
-        boost = "43.0,-78.78,350.0,0,0,1,12,0,0,-60,60"
+        boost = "43.0,-78.78,350.0,0,0,1,12,0,0,-60,60,1"
         airborne = ["t 0", "r 300", "x " + valset([(0x20110021, 8, 1)]).hex(), "r 64",
                     "t 1000000000", "set " + boost, "r 300"]
         self.assertEqual([f[1].split(",")[6 if f[1].startswith("GPGGA") else 2] for f in frames(self.run_script(airborne)[-1])],
                          ["0", "V"], "GGA quality 0 and RMC void during boost")
         portable = ["t 0", "r 300", "t 1000000000", "set " + boost, "r 300"]
         self.assertEqual([f[1].split(",")[6 if f[1].startswith("GPGGA") else 2] for f in frames(self.run_script(portable)[-1])],
-                         ["1", "A"], "no dynamic model configured: unchanged")
+                         ["1", "A"], "no dynamic model configured: the fault has no effect")
 
     def test_velocity_derived_without_plant_velocity(self):
         commands = ["t 0", "r 300"]
