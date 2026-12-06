@@ -41,6 +41,8 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 const G: f64 = phys::G0;
+/// The plant's GPS sample period (s): the simulated receiver's velocity is at most this old.
+const GPS_SAMPLE_S: f64 = 0.05;
 
 /// One output pin of a board: node, GPIO port index (A = 0) and pin number.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -1171,8 +1173,10 @@ impl Plant {
             format!("0,0,{f_body:.3}")
         };
         self.send(&mut out, &cfg.flight_node, "flightsens", format!("{pa:.1},{accel}"));
-        // RF NEO-M9N: the vehicle's position from the launch site and the drift, once per second
-        if (t - self.last_gps_t) >= 1.0 || self.last_gps_t < 0.0 {
+        // RF NEO-M9N: the vehicle's position from the launch site and the drift, every GPS_SAMPLE_S. The
+        // receiver (sim_gps.c) reports the newest sample's velocity at its own epochs (10 Hz), so this must be
+        // well under its period: at 1 s the velocity was up to a second stale (10 m/s wrong in free fall).
+        if (t - self.last_gps_t) >= GPS_SAMPLE_S || self.last_gps_t < 0.0 {
             self.last_gps_t = t;
             let v = &cfg.vehicle;
             let lat = v.launch_lat + self.flight.north / 111_320.0;

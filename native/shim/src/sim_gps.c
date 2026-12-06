@@ -15,8 +15,8 @@
  * "lat,lon,alt_msl,speed_mps,course_deg,fix,sats[,vel_n,vel_e,vel_d[,accel_mps2[,air4g_dropout]]]"); before that
  * the module reports no fix. Without the velocity fields NAV-PVT derives N/E from speed and course and D by differencing the altitude;
  * without the acceleration (kinematic, 0 at rest) it is the change in velocity between plant samples. NAV-PVT
- * carries the plant position moved on by that velocity since the plant's sample (the plant samples once a second,
- * the receiver may run at 4 Hz); NMEA reports the plant sample as before. Fault gps_no_fix: fix 0 from the plant.
+ * carries the plant position moved on by that velocity since the plant's sample (the plant samples every 50 ms,
+ * the receiver runs at up to 10 Hz); NMEA reports the plant sample as before. Fault gps_no_fix: fix 0 from the plant.
  *
  * By default the fix is kept at any speed and acceleration: whether the real receiver drops its fix beyond its
  * dynamic model's limits (it may keep a valid, noisier one) is not known, and the firmware uses any fix it reports.
