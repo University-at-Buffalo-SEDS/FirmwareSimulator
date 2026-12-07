@@ -1099,6 +1099,16 @@ impl Plant {
         let drogue = Self::active(o, &cfg.drogue_pyro);
         let main = Self::active(o, &cfg.main_pyro);
         let before = (self.flight.phase, self.flight.drogue_at.is_some(), self.flight.main_at.is_some());
+        if cfg.test_stand {
+            // An integrated ground test fires the AV bay's real recovery charges on the stand: recorded, the
+            // vehicle stays put (times from ignition, as in flight).
+            if drogue && self.flight.drogue_at.is_none() {
+                self.flight.drogue_at = Some(t);
+            }
+            if main && self.flight.main_at.is_none() {
+                self.flight.main_at = Some(t);
+            }
+        }
         if dt > 0.0 && !cfg.test_stand {
             let n = (dt / 0.001).ceil().max(1.0) as usize;
             let mass = self.vehicle_mass();
@@ -1968,4 +1978,21 @@ mod tests {
         assert_eq!(plant.batteries[1].soc, 0.5);
         assert_eq!(plant.status()["batteries"]["gateway"]["soc"], json!(0.5));
     }
+
+    #[test]
+    fn stand_records_the_recovery_pyros() {
+        // the integrated ground test fires the real charges on the stand: recorded, nothing moves
+        let mut plant = Plant::new(PlantConfig { test_stand: true, ..PlantConfig::default() });
+        let mut io = io();
+        run(&mut plant, &io, 0, 1000);
+        assert!(plant.flight.drogue_at.is_none() && plant.flight.main_at.is_none());
+        io.0.insert(("flight".into(), 1, 5), 1); // drogue
+        run(&mut plant, &io, 1010, 2000);
+        assert!(plant.flight.drogue_at.is_some() && plant.flight.main_at.is_none());
+        io.0.insert(("flight".into(), 1, 6), 1); // main
+        run(&mut plant, &io, 2010, 3000);
+        assert!(plant.flight.main_at.is_some());
+        assert_eq!((plant.flight.h, plant.flight.phase), (0.0, Phase::Pad));
+    }
+
 }

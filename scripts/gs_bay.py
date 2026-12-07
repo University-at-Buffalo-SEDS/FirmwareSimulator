@@ -353,9 +353,9 @@ def main() -> int:
     for n in nodes:
         b = manifest["boards"][n]
         if n == "flight" and a.mode == "integrated_ground_test":
-            # the FC ground-test image (CSV replay from the SD card, dry-run pyro gate), or with
-            # FIRMWARE_SIM_IGT_VARIANT=flight_igt_thrust the thrust-source image (GroundStation26
-            # docs/integrated-ground-test.md section 13)
+            # the FC ground-test image (the SD-card CSV replay and the thrust source, GroundStation26
+            # docs/integrated-ground-test.md; its pyros fire), or another built variant named by
+            # FIRMWARE_SIM_IGT_VARIANT
             variant = os.environ.get("FIRMWARE_SIM_IGT_VARIANT") or "flight_igt"
             if variant not in manifest["boards"]:
                 raise SystemExit(f"the FC ground-test variant {variant} is not built (python3 tools/firmware_sim.py build)")

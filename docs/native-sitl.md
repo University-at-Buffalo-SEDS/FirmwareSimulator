@@ -405,7 +405,8 @@ starts the bay itself and connects to it like hardware (GroundStation26 `docs/fi
   `faults.radio_loss_pct` (0-100) loses that share of air packets at random on every radio link, both ways, each try (the
   modem's own retries still apply; a floor under the range-based loss). `FIRMWARE_SIM_PLANT_OVERRIDES` (JSON, `gs_bay.py`) sets plant sections before the flight
   profile's defaults; `FIRMWARE_SIM_IGT_VARIANT` picks the FC ground-test variant in `integrated_ground_test`
-  (`flight_igt` CSV replay, default; `flight_igt_thrust` the thrust source).
+  (default `flight_igt`: the CSV replay and the thrust source in one image). On the test stand the plant records the
+  FC's drogue and main outputs (`flight.drogue_at_s`, `main_at_s` from ignition): a ground test fires its pyros.
   `faults.can_cut` (`{"actuator": "fdcan2"}`) takes a board off its CAN bus (powered down, unplugged, bus-off): it
   neither sends nor receives until the entry is removed, while its peers keep its discovery route until it expires
   (SEDSnet: 30 s). The station does not offer it; write it into `control.json` directly.
