@@ -526,6 +526,7 @@ pub struct DacParams {
     pub timer_clock_hz: f64,
     pub clock_addr: Option<u32>,
     pub vref_v: f64,
+    /// P10 buffer gain: 1 on the DAQ as built (U19 x2 rework not done, connector V = pin V); 2 only models a reworked board.
     pub buffer_gain: f64,
     /// MCU channel index (0 = DAC1 OUT1/PA4, 1 = DAC1 OUT2/PA5) behind board output c (OUTc+1).
     pub mcu_channel: [usize; 2],
@@ -542,7 +543,7 @@ impl Default for DacParams {
             timer_clock_hz: 160e6,
             clock_addr: None,
             vref_v: 3.3,
-            buffer_gain: 2.0,
+            buffer_gain: 1.0,
             mcu_channel: [1, 0],
             buffer_rail_v: 6.4,
         }
@@ -1619,7 +1620,7 @@ mod tests {
         let d = DacParams::default();
         // Board OUT1 (patch key dac1) is MCU channel 1, DAC1 OUT2 (PA5): EN2, DHR12R2, TIM15, GPDMA11.
         assert_eq!(d.mcu_channel, [1, 0]);
-        // DC: DAC1 CH2 enabled, software value 2048 (1.65 V pin, 3.3 V at the connector)
+        // DC: DAC1 CH2 enabled, software value 2048 (1.65 V at the pin and the connector: buffer gain 1)
         io.1.insert(("daq".into(), d.dac_base), 1 << 16);
         io.1.insert(("daq".into(), d.dac_base + 0x14), 2048);
         let code_of = |out: &[Output], ch: usize| -> Option<i64> {
@@ -1632,7 +1633,7 @@ mod tests {
         assert_ne!(code_of(&out, 6), Some(mcp_code(3.3 / 11.0)), "not patched: the chamber PT model");
         plant.apply_control(&json!({"patch": {"dac1": "hvain1"}}));
         let out = run(&mut plant, &io, 110, 200);
-        let v = 2048.0 / 4095.0 * 3.3 * 2.0;
+        let v = 2048.0 / 4095.0 * 3.3;
         assert_eq!(code_of(&out, 6), Some(mcp_code(v / 11.0)));
         // a played table: 4 samples at 1 kHz from the DAQ's SRAM through DMA, the trigger timer running
         io.1.insert(("daq".into(), d.dac_base), (1 | (1 << 12)) << 16);
