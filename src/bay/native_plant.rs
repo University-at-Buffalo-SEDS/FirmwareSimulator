@@ -842,6 +842,8 @@ pub struct Faults {
     pub dead_tank_pt: bool,
     pub dead_chamber_pt: bool,
     pub radio_drop: bool,
+    /// Random loss of radio air packets on every link and each modem try, percent (a floor under the range-based loss).
+    pub radio_loss_pct: f64,
     /// The FC's SD card out of its slot.
     pub fc_sd_missing: bool,
     /// The GPS reports no fix (antenna blocked).
@@ -1082,6 +1084,10 @@ impl Plant {
             self.thrust = if self.burning { cfg.motor.thrust(self.fluids.ox_flow) } else { 0.0 };
             self.chamber_pa = cfg.motor.chamber_pa(self.thrust);
         }
+        if cfg.motor.recorded_thrust {
+            // the recorded fire's thrust from ignition (native_physics::recorded_thrust)
+            self.thrust = if self.burning || self.burned_out { phys::recorded_thrust(t - self.flight.t_launch) } else { 0.0 };
+        }
         if self.burning && self.hybrid.is_none() {
             self.fuel_left = (self.fuel_left - self.fluids.ox_flow / cfg.motor.of_ratio * dt).max(0.0);
             if t - self.flight.t_launch > 1.0 && self.thrust < 20.0 {
@@ -1239,6 +1245,8 @@ impl Plant {
         // radio quality from the slant range: clean to 3 km, then losses growing to 30 % at 12 km
         let range = (self.flight.h.powi(2) + self.flight.east.powi(2) + self.flight.north.powi(2)).sqrt();
         let loss = if range < 3000.0 { 0 } else { (((range - 3000.0) / 9000.0).min(1.0) * 300_000.0) as u32 / 10_000 * 10_000 };
+        // an operator-set floor (control faults.radio_loss_pct): every frame on every radio link, both ways
+        let loss = loss.max((self.faults.radio_loss_pct.clamp(0.0, 100.0) * 10_000.0) as u32);
         if loss != self.radio_loss_sent {
             self.radio_loss_sent = loss;
             out.push(Output::RadioLoss(loss));
@@ -1365,6 +1373,7 @@ impl Plant {
         self.faults.dead_tank_pt = fb("dead_tank_pt");
         self.faults.dead_chamber_pt = fb("dead_chamber_pt");
         self.faults.radio_drop = fb("radio_drop");
+        self.faults.radio_loss_pct = ff("radio_loss_pct").unwrap_or(0.0);
         self.faults.fc_sd_missing = fb("fc_sd_missing");
         self.faults.gps_no_fix = fb("gps_no_fix");
         self.faults.gps_air4g_dropout = fb("gps_air4g_dropout");
@@ -1463,7 +1472,7 @@ impl Plant {
                        "launch_site": [self.cfg.vehicle.launch_lat, self.cfg.vehicle.launch_lon, self.cfg.vehicle.pad_msl_m]},
             "faults": {"stuck_valves": self.faults.stuck.iter().map(|(k, v)| (k.clone(), if *v { "open" } else { "closed" })).collect::<BTreeMap<_, _>>(),
                        "dead_tank_pt": self.faults.dead_tank_pt, "dead_chamber_pt": self.faults.dead_chamber_pt,
-                       "radio_drop": self.faults.radio_drop, "fc_sd_missing": self.faults.fc_sd_missing, "kg1000_supply_dip": self.kg1000.faults.supply_dip,
+                       "radio_drop": self.faults.radio_drop, "radio_loss_pct": self.faults.radio_loss_pct, "fc_sd_missing": self.faults.fc_sd_missing, "kg1000_supply_dip": self.kg1000.faults.supply_dip,
                        "kg1000_open_lead": self.kg1000.faults.open_lead, "kg50_open_lead": self.kg50.faults.open_lead,
                        "kg50_bypass": self.kg50.faults.bypass, "kg1000_bypass": self.kg1000.faults.bypass,
                        "gps_no_fix": self.faults.gps_no_fix, "gps_air4g_dropout": self.faults.gps_air4g_dropout,

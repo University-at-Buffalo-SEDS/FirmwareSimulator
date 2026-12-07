@@ -376,7 +376,10 @@ starts the bay itself and connects to it like hardware (GroundStation26 `docs/fi
   N2O, N2 and temperature and, sub-stepped at 5 ms, drains the tank until burnout: thrust into the stand load path,
   chamber pressure above ambient on the DAQ chamber PT, tank pressure on the VB tank PT; `status.json` `motor` carries
   O/F, fuel flow and liner exposure. It burns vehicle.json `motor.hybrid_grain` (gs_bay.py passes it) or the spec's
-  flight grain. Plant `"motor": {"model": "isp"}` selects the earlier delivered-Isp blowdown. After copying a new
+  flight grain. Plant `"motor": {"model": "isp"}` selects the earlier delivered-Isp blowdown. Plant
+  `"motor": {"recorded_thrust": true}` makes the thrust (the stand's load cells, or the flight) follow the 2026-11-16
+  static fire's recorded curve (`src/bay/model/testfire_20261116.csv`, 9.19 kN s) from ignition, while the model
+  still drives the tank and chamber; GroundStation26's thrust-source ground test uses it. After copying a new
   model from GS, `cargo test hybrid_motor` checks the vectors and that the copies match (`GS_REPO`, else
   `../GroundStation26`).
 * Pace without catch-up: the station leads network time from its own wall clock, and every board's network time
@@ -399,6 +402,10 @@ starts the bay itself and connects to it like hardware (GroundStation26 `docs/fi
   STARTs only at boot or inside 100 us busy-wait slices.
 * `control` (`DIR/control.json`, polled every 200 ms of wall time): plant inputs, conditions, calibration masses and
   faults; `status` (`DIR/status.json`, every virtual second): pace, nodes, resets, firmware revisions, plant.
+  `faults.radio_loss_pct` (0-100) loses that share of air packets at random on every radio link, both ways, each try (the
+  modem's own retries still apply; a floor under the range-based loss). `FIRMWARE_SIM_PLANT_OVERRIDES` (JSON, `gs_bay.py`) sets plant sections before the flight
+  profile's defaults; `FIRMWARE_SIM_IGT_VARIANT` picks the FC ground-test variant in `integrated_ground_test`
+  (`flight_igt` CSV replay, default; `flight_igt_thrust` the thrust source).
   `faults.can_cut` (`{"actuator": "fdcan2"}`) takes a board off its CAN bus (powered down, unplugged, bus-off): it
   neither sends nor receives until the entry is removed, while its peers keep its discovery route until it expires
   (SEDSnet: 30 s). The station does not offer it; write it into `control.json` directly.

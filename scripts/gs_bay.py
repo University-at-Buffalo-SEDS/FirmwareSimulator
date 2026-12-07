@@ -303,6 +303,12 @@ def main() -> int:
     for stale in ("endpoints.json", "status.json"):
         (out / stale).unlink(missing_ok=True)
     plant = json.loads(a.plant.read_text()) if a.plant else {}
+    # plant settings from the caller (e.g. {"motor": {"recorded_thrust": true}}), ahead of the profile defaults
+    for section, values in json.loads(os.environ.get("FIRMWARE_SIM_PLANT_OVERRIDES") or "{}").items():
+        if isinstance(values, dict):
+            plant.setdefault(section, {}).update(values)
+        else:
+            plant[section] = values
     profile_info = None
     if a.flight_profile_dir and (a.flight_profile_dir / "vehicle.json").exists():
         seeded, profile_info = plant_from_flight_profile(a.flight_profile_dir)
@@ -347,10 +353,13 @@ def main() -> int:
     for n in nodes:
         b = manifest["boards"][n]
         if n == "flight" and a.mode == "integrated_ground_test":
-            # the FC ground-test image (CSV replay from the SD card, dry-run pyro gate)
-            if "flight_igt" not in manifest["boards"]:
-                raise SystemExit("the FC ground-test variant is not built (python3 tools/firmware_sim.py build)")
-            b = manifest["boards"]["flight_igt"]
+            # the FC ground-test image (CSV replay from the SD card, dry-run pyro gate), or with
+            # FIRMWARE_SIM_IGT_VARIANT=flight_igt_thrust the thrust-source image (GroundStation26
+            # docs/integrated-ground-test.md section 13)
+            variant = os.environ.get("FIRMWARE_SIM_IGT_VARIANT") or "flight_igt"
+            if variant not in manifest["boards"]:
+                raise SystemExit(f"the FC ground-test variant {variant} is not built (python3 tools/firmware_sim.py build)")
+            b = manifest["boards"][variant]
         board_dir = Path(b["exe"]).parent
         layout = json.loads((board_dir / "board.json").read_text())
         dev = config / f"{n}.devices"

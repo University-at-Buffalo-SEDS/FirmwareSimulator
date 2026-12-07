@@ -341,14 +341,37 @@ pub struct MotorParams {
     pub impulse_scale: f64,
     /// C_F x A_t (m^2): chamber pressure = thrust / this.
     pub cf_at_m2: f64,
+    /// The thrust (the load cells, the flight) follows the 2026-11-16 static fire's recorded curve
+    /// (model/testfire_20261116.csv) from ignition, whatever the model burns; the tank and chamber keep the model's.
+    pub recorded_thrust: bool,
 }
 impl Default for MotorParams {
     fn default() -> Self {
         // 11-16 fire re-extracted with the KG50 unloading: 9.19 kN s from 5.6 kg N2O + 1.1 kg fuel (Isp ~140 s); the
         // launcher overrides these from tools/flight_profile/motors/*.json at start
-        Self { model: "hybrid".into(), hybrid_grain: None, isp_s: 139.9, of_ratio: 5.09, impulse_scale: 1.0, cf_at_m2: 2000.0 / (350.0 * PSI_PA) }
+        Self { model: "hybrid".into(), hybrid_grain: None, isp_s: 139.9, of_ratio: 5.09, impulse_scale: 1.0, cf_at_m2: 2000.0 / (350.0 * PSI_PA), recorded_thrust: false }
     }
 }
+/// The 2026-11-16 static fire's thrust (N), `t_s` after ignition (0 outside the record).
+pub fn recorded_thrust(t_s: f64) -> f64 {
+    static CURVE: std::sync::OnceLock<Vec<(f64, f64)>> = std::sync::OnceLock::new();
+    let curve = CURVE.get_or_init(|| {
+        include_str!("model/testfire_20261116.csv")
+            .lines()
+            .filter_map(|l| {
+                let (t, f) = l.split_once(',')?;
+                Some((t.trim().parse().ok()?, f.trim().parse().ok()?))
+            })
+            .collect()
+    });
+    let i = curve.partition_point(|p| p.0 <= t_s);
+    if i == 0 || i >= curve.len() {
+        return 0.0;
+    }
+    let (a, b) = (curve[i - 1], curve[i]);
+    a.1 + (b.1 - a.1) * (t_s - a.0) / (b.0 - a.0)
+}
+
 impl MotorParams {
     /// The hybrid model burns unless the config asks for the Isp model.
     pub fn hybrid(&self) -> bool {
@@ -795,5 +818,16 @@ mod tests {
         e.step(1.0, 0.0, 0.0);
         assert!(e.terminal_v < 12.0 && e.soc == 0.0);
         assert!(cell_ocv("lifepo4", 0.5) > 3.25 && cell_ocv("lifepo4", 0.5) < 3.35);
+    }
+
+    #[test]
+    fn recorded_thrust_is_the_2026_11_16_fire() {
+        // 9.19 kN s, peak about 3.3 kN, nothing before ignition or after the record
+        let impulse: f64 = (0..10_000).map(|i| recorded_thrust(i as f64 * 0.001) * 0.001).sum();
+        assert!((impulse - 9192.0).abs() < 150.0, "{impulse}");
+        let peak = (0..10_000).map(|i| recorded_thrust(i as f64 * 0.001)).fold(0.0, f64::max);
+        assert!((3200.0..3400.0).contains(&peak), "{peak}");
+        assert_eq!(recorded_thrust(-0.1), 0.0);
+        assert_eq!(recorded_thrust(60.0), 0.0);
     }
 }
