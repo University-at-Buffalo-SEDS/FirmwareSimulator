@@ -41,6 +41,18 @@ class PlantFromFlightProfile(unittest.TestCase):
             plant, _ = gs_bay.plant_from_flight_profile(Path(d))
         self.assertNotIn("hybrid_grain", plant["motor"])
 
+    def test_the_fire_summary_is_found_under_both_names_of_the_curve(self):
+        for key in ("sample_curve_csv", "thrust_curve_csv"):
+            with self.subTest(key), tempfile.TemporaryDirectory() as d:
+                (Path(d) / "fire.json").write_text(json.dumps({"summary": {
+                    "total_impulse_ns": 9000.0, "propellant_mass_breakdown": {"oxidizer_n2o_kg": 5.0, "fuel_kg": 1.0}}}))
+                (Path(d) / "vehicle.json").write_text(json.dumps({"vehicle": {"dry_mass_kg": 40.0},
+                                                                  "motor": {key: "fire.csv"}}))
+                plant, info = gs_bay.plant_from_flight_profile(Path(d))
+            self.assertAlmostEqual(plant["motor"]["isp_s"], 9000.0 / (5.0 * 9.80665 * 1.2))
+            self.assertAlmostEqual(plant["vehicle"]["tare_kg"], 41.0)
+            self.assertEqual(info["fuel_kg"], 1.0)
+
     def test_attitude_and_launcher_come_from_vehicle_json_for_weathercocking(self):
         with tempfile.TemporaryDirectory() as d:
             vehicle = {"vehicle": {"length_m": 4.38658, "cn_alpha_per_rad": 9.28, "static_margin_cal": 3.49,

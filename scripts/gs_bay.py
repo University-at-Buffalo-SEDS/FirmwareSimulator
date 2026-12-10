@@ -163,7 +163,8 @@ def plant_from_flight_profile(directory: Path) -> tuple[dict, dict]:
     if isinstance(grain, str) and grain:
         out["motor"]["hybrid_grain"] = grain
         info["hybrid_grain"] = grain
-    curve = m.get("thrust_curve_csv")
+    # renamed in GroundStation26: a sample curve, not a motor value; older checkouts have the first name
+    curve = m.get("sample_curve_csv") or m.get("thrust_curve_csv")
     summary_path = (directory / curve).with_suffix(".json") if curve else None
     if summary_path and summary_path.exists():
         summary = json.loads(summary_path.read_text()).get("summary", {})
