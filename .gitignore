@@ -8,3 +8,36 @@ __pycache__/
 
 /tests/radio-medium/bin/
 /tests/radio-medium/obj/
+
+# Operating system metadata
+._*
+.AppleDouble
+.LSOverride
+.Spotlight-V100
+.Trashes
+.fseventsd
+Thumbs.db
+ehthumbs.db
+[Dd]esktop.ini
+$RECYCLE.BIN/
+.directory
+.Trash-*
+.nfs*
+
+# Editor files and backups
+.idea/
+*.iml
+*.swp
+*.swo
+*~
+
+# Build output and caches
+/cmake-build*/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+*.log
+# Recorded test data stays in git.
+!**/*fixtures*/**/*.log
