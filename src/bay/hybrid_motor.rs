@@ -1276,9 +1276,10 @@ pub fn calibrated(grain: Option<&str>) -> Params {
     Params::from_spec(spec(), grain, true).expect("model/hybrid_motor.json has every parameter")
 }
 
-/// The grain the archive's fires burned unless their record says otherwise.
-pub fn fire_grain() -> &'static str {
-    spec()["fire_grain_default"].as_str().unwrap_or("cylindrical_preset")
+/// The grain the archive's fires burned unless their record says otherwise: the spec's `fire_grain_default`, None when
+/// it names none (no silent default grain).
+pub fn fire_grain() -> Option<&'static str> {
+    spec()["fire_grain_default"].as_str()
 }
 
 #[cfg(test)]
@@ -1423,9 +1424,18 @@ mod tests {
     }
 
     #[test]
+    fn the_fire_grain_is_the_spec_default_and_never_a_silent_fallback() {
+        let named = spec()["fire_grain_default"].as_str();
+        assert_eq!(fire_grain(), named);
+        if let Some(grain) = fire_grain() {
+            assert!(spec()["grains"].get(grain).is_some(), "fire_grain_default {grain} is one of grains");
+        }
+    }
+
+    #[test]
     fn the_calibrated_model_reproduces_the_2026_11_16_fire() {
         // The measured curve (tools/flight_profile/motors/testfire_20261116.csv): 9.19 kN s +-0.9, 5.65 s burn.
-        let p = calibrated(Some(fire_grain()));
+        let p = calibrated(fire_grain());
         let tank_c = tsat((404.1 + 14.696) * PSI) - 273.15;
         let b = simulate(&p, data(), 5.65, tank_c, 0.0, p.test_ambient_pa, 0.01);
         close(b.summary.impulse_ns, 9192.0, 0.08, "impulse");
