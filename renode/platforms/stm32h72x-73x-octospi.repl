@@ -29,3 +29,9 @@ usart2: UART.SedsStm32Uart @ sysbus 0x40004400
 hash: Miscellaneous.SedsStm32Hash @ sysbus 0x48021400
     preinit:
         include @/opt/firmware-sim/renode/peripherals/SedsStm32Hash.cs
+// RNG (RM0468 ch. 36): ready whenever enabled, deterministic numbers.
+rng: Miscellaneous.SedsStm32Rng @ sysbus 0x48021800
+    preinit:
+        include @/opt/firmware-sim/renode/peripherals/SedsStm32H7Misc.cs
+// RTC (RM0468 ch. 50): initialization handshake only; calendar does not run.
+rtc: Miscellaneous.SedsStm32H7Rtc @ sysbus 0x58004000

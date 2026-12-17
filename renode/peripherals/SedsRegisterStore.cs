@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Logging;
@@ -11,14 +12,26 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
     // depends on this peripheral is visibly not evidence.
     public sealed class SedsRegisterStore : IDoubleWordPeripheral, IWordPeripheral, IBytePeripheral, IKnownSize
     {
-        public SedsRegisterStore(IMachine machine, string name, long size = 0x400)
+        // presets: "offset=value,..." (hex), the values the registers read
+        // after reset (e.g. placeholder factory calibration words).
+        public SedsRegisterStore(IMachine machine, string name, long size = 0x400, string presets = "")
         {
             this.machine = machine;
             this.name = name;
             this.size = size;
+            foreach(var item in presets.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var kv = item.Split('=');
+                this.presets[Convert.ToInt64(kv[0].Trim(), 16)] = Convert.ToUInt32(kv[1].Trim(), 16);
+            }
+            Reset();
         }
         public long Size { get { return size; } }
-        public void Reset() { registers.Clear(); }
+        public void Reset()
+        {
+            registers.Clear();
+            foreach(var kv in presets) registers[kv.Key] = kv.Value;
+        }
         public uint ReadDoubleWord(long offset)
         {
             Note(offset, false);
@@ -55,6 +68,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private readonly string name;
         private readonly long size;
         private readonly Dictionary<long, uint> registers = new Dictionary<long, uint>();
+        private readonly Dictionary<long, uint> presets = new Dictionary<long, uint>();
         private ulong accesses;
     }
 }

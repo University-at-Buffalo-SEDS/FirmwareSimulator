@@ -9,4 +9,5 @@ emulation RunFor "0.002"
 python "exec(open('/opt/firmware-sim/renode/tests/h7-octospi-2.py').read())"
 emulation RunFor "1.0"
 python "exec(open('/opt/firmware-sim/renode/tests/h7-octospi-3.py').read())"
+python "exec(open('/opt/firmware-sim/renode/tests/h7-octospi-4.py').read())"
 quit

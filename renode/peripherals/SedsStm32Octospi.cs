@@ -512,11 +512,22 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             // mapped so the CPU can fetch code from it.
             var want = !mapped ? WindowKind.Error : mappedAccessSeen ? WindowKind.Array : WindowKind.FirstAccess;
             if(want == windowKind && windowInitialised) return;
+            if(!aliasRegistered)
+            {
+                // Renode drops a MappedMemory's content when its last bus
+                // registration goes away, so each array also stays registered
+                // at an alias in the reserved 0xA0000000-0xBFFFFFFF range
+                // (RM0468 Table 6). Simulator artefact: on hardware an access
+                // there faults.
+                var alias = 0xA0000000UL + (ulong)(instance - 1) * 0x10000000UL;
+                sysbus.Register(device.Array, new BusRangeRegistration(alias, (ulong)device.Array.Size));
+                aliasRegistered = true;
+            }
             if(windowInitialised)
             {
-                if(windowKind == WindowKind.Array) sysbus.Unregister(device.Array);
-                else if(windowKind == WindowKind.FirstAccess) sysbus.Unregister(firstAccessWindow);
-                else sysbus.Unregister(errorWindow);
+                // Only the registration point is removed: Unregister(peripheral)
+                // takes the array out of the machine and its content is lost.
+                sysbus.UnregisterFromAddress(mappedBase);
             }
             if(errorWindow == null) errorWindow = new SedsOctospiErrorWindow(this, (long)WindowBytes);
             if(firstAccessWindow == null) firstAccessWindow = new SedsOctospiFirstAccessWindow(this, (long)WindowBytes);
@@ -558,14 +569,14 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             if(mappedAccessSeen) return;
             mappedAccessSeen = true;
             busy = true;
-            // The window cannot be swapped inside the bus access; do it at the
-            // next synchronisation point.
-            machine.LocalTimeSource.ExecuteInNearestSyncedState(_ => UpdateWindow());
+            // Swap to the array at once: the CPU may fetch code from the window
+            // right after this access (e.g. the bootloader's jump).
+            UpdateWindow();
         }
 
         private enum WindowKind { Error, FirstAccess, Array }
         private WindowKind windowKind;
-        private bool mappedAccessSeen;
+        private bool mappedAccessSeen, aliasRegistered;
         private SedsOctospiFirstAccessWindow firstAccessWindow;
 
         private ulong WindowBytes { get { return device == null ? 0x10000000UL : device.SizeBytes; } }

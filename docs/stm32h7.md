@@ -48,13 +48,19 @@ These are functional profiles, not board-qualified H7 firmware targets. H745/H74
 - `iwdg1` at 0x58004800 and RCC_RSR reset flags (RM0468 8.7.38): power-on value 0x00FA0000, SFTRSTF/IWDG1RSTF on later resets, RMVF clear.
 - `vrefbuf` guard at 0x58003C00: any write is logged as `SEDS_VREFBUF_WRITE` (for boards whose VREF+ is driven externally).
 - `usart2`.
+- `hash` (`SedsStm32Hash`, RM0468 ch. 37): SHA-1, MD5, SHA-224 and SHA-256 with DATATYPE swaps, NBLW/DCAL and the digest registers. HMAC, DMA, interrupts and context swap are not modelled.
+- `rng` (`SedsStm32Rng`, RM0468 ch. 36): DRDY whenever RNGEN is set. The numbers are a fixed pseudo-random sequence; no generation delay, health tests or interrupts.
+- `rtc` (`SedsStm32H7Rtc`, RM0468 ch. 50): the INIT/INITF/RSF handshake only. The calendar does not run; alarms, wake-up, timestamp and tamper are not modelled.
+- RCC (H7 variant): RCC_CR ready bits follow their ON bits and are never latched by a read-modify-write (RM0468 8.7.2); LSERDY and LSIRDY follow LSEON and LSION at once (8.7.23, 8.7.24). Oscillator start-up times are not modelled.
+
+Renode drops a memory's content when its last bus registration is removed, so each OCTOSPI array also stays registered at an alias in the reserved 0xA0000000-0xBFFFFFFF range. That alias is a simulator artefact: on hardware an access there faults.
 
 Board files attach the memories with `SedsHyperBusMemories.cs`:
 
 - `SedsHyperFlashS26HL` (Infineon S26HL512T, datasheet 002-12337): ID/CFI, status, word and buffer program, sector/chip erase, suspend/resume, typical or worst-case busy times. There is no read-while-write: array reads during program or erase return busy data and are counted. `hyperBusDefaultBoot: false` models the "x1 default boot" ordering option, which starts in SPI mode. `eraseTimeScale` shortens erase busy time for long runs; it is a simulation-speed setting, logged as `SEDS_NOT_MODELLED`.
 - `SedsHyperRam`: CR0/CR1, latency, deep power-down, CS# low time against REFRESH. The generic HyperRAM register layout is used, not a specific datasheet.
 
-`SedsRegisterStore` is a placeholder for an unmodelled peripheral. Registers read back what was written, and the first access is logged as `SEDS_NOT_MODELLED`.
+`SedsRegisterStore` is a placeholder for an unmodelled peripheral. Registers read back what was written (or an optional `presets` reset value), and the first access is logged as `SEDS_NOT_MODELLED`.
 
 `renode/tests/h7-octospi.resc` checks these contracts.
 

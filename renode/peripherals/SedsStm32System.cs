@@ -33,10 +33,16 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             {
                 if(variant == "g4") value |= 0x400u | ((value & (1u << 24)) << 1);
                 else if(variant == "h5") value |= 5u | ((value & 0x15011101u) << 1);
-                else if(variant == "h7" || variant == "h7rs") value |= 4u | ((value & 0x15011080u) << 1);
+                // RM0468 8.7.2 RCC_CR: the RDY bits are read-only and follow their
+                // ON bits; a read-modify-write must not latch them.
+                else if(variant == "h7" || variant == "h7rs") value = (value & ~0x2A022100u) | 4u | ((value & 0x15011080u) << 1);
                 else value |= 0x500u | ((value & 0x05011101u) << 1);
             }
             else if((variant == "h7" || variant == "h7rs") && offset == 0x10) value = (value & ~0x38u) | ((value & 7u) << 3);
+            // RM0468 8.7.23 RCC_BDCR: LSERDY (1) follows LSEON (0); 8.7.24 RCC_CSR:
+            // LSIRDY (1) follows LSION (0). Ready at once; the real start-up
+            // times (LSE up to ~2 s) are not modelled.
+            else if(variant == "h7" && (offset == 0x70 || offset == 0x74)) value = (value & ~2u) | ((value & 1u) << 1);
             else if(variant == "g4" && offset == 0x08) value = (value & ~0xcu) | ((value & 3u) << 2);
             else if(variant == "g4" && offset == 0x98 && (value & 1) != 0) value |= 2;
             else if(variant == "h5" && offset == 0x1c) value = (value & ~0x18u) | ((value & 3u) << 3);
