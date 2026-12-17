@@ -43,7 +43,7 @@ DEFAULTS = {
     'pb': SEDS / 'PowerBoard26',
     'fill_cohort': WP / 'testfire-final2-20261108/cohort4',
     'sdk': (WP / 'published-board-debug-release-20261106/sdk-source', '2d2bcfb53f5ddca93c21858f0b8d5aaa0f03b7fc'),
-    'launchcore': (SEDS / 'SEDSLaunchCore', '125b7dbfc24bb26b0c782a82b4ac257d8ae9e90c'),  # 3.0.0
+    'launchcore': (SEDS / 'SEDSLaunchCore', 'f2a8d996bc06a310be73345d77cb6c2a12acccad'),  # 3.2.0
     'builder': 'seds-current411-builder-cache:compiled-baseline5',
     'cargo_extra': WP / 'testfire-final-20261107/build/cargo-extra',
     'base_image': 'seds-linked-current411-sim1791-model4:20261107',
