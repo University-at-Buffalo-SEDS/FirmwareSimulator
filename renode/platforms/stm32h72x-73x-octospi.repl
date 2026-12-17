@@ -1,0 +1,28 @@
+// Overlay for STM32H72x/H73x on top of stm32h743.repl: OCTOSPI1/2 with the
+// OCTOSPI I/O manager, IWDG1, a VREFBUF write guard and USART2.
+// Addresses: RM0468 Rev 3 Table 8 (memory map). External memories are board
+// parts and are added by the board overlay (see renode/tests/h7-octospi.repl):
+//   hyperflash: Miscellaneous.SedsHyperFlashS26HL  (array at 0x90000000)
+//   hyperram:   Miscellaneous.SedsHyperRam         (array at 0x70000000)
+octospi1: Miscellaneous.SedsStm32Octospi @ sysbus 0x52005000
+    mappedBase: 0x90000000
+    rcc: rcc
+    instance: 1
+    preinit:
+        include @/opt/firmware-sim/renode/peripherals/SedsStm32Octospi.cs
+        include @/opt/firmware-sim/renode/peripherals/SedsHyperBusMemories.cs
+octospi2: Miscellaneous.SedsStm32Octospi @ sysbus 0x5200A000
+    mappedBase: 0x70000000
+    rcc: rcc
+    instance: 2
+octospim: Miscellaneous.SedsStm32Octospim @ sysbus 0x5200B400
+    ospi1: octospi1
+    ospi2: octospi2
+iwdg1: Miscellaneous.SedsStm32Iwdg @ sysbus 0x58004800
+    rcc: rcc
+vrefbuf: Miscellaneous.SedsStm32VrefbufGuard @ sysbus 0x58003C00
+// USART2 kernel clock is rcc_pclk1 by default (RM0468 8.7.21); the board
+// overlay sets frequency to the configured PCLK1.
+usart2: UART.SedsStm32Uart @ sysbus 0x40004400
+    frequency: 130000000
+    IRQ -> nvic@38

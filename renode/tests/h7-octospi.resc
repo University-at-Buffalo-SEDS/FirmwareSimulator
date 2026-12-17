@@ -1,0 +1,12 @@
+# OCTOSPI1/2 + S26HL512T HyperFlash + HyperRAM + VREFBUF guard contracts.
+mach create "h7"
+machine LoadPlatformDescription @/opt/firmware-sim/renode/platforms/stm32h743.repl
+machine LoadPlatformDescription @/opt/firmware-sim/renode/platforms/stm32h72x-73x-octospi.repl
+machine LoadPlatformDescription @/opt/firmware-sim/renode/tests/h7-octospi.repl
+cpu IsHalted true
+python "exec(open('/opt/firmware-sim/renode/tests/h7-octospi.py').read())"
+emulation RunFor "0.002"
+python "exec(open('/opt/firmware-sim/renode/tests/h7-octospi-2.py').read())"
+emulation RunFor "1.0"
+python "exec(open('/opt/firmware-sim/renode/tests/h7-octospi-3.py').read())"
+quit

@@ -39,6 +39,25 @@ Example H743 memory layout for a 2 MiB part:
 
 These are functional profiles, not board-qualified H7 firmware targets. H745/H747/H755/H757 execute only the M7 image: the M4, hardware semaphores and inter-core synchronization are not implemented. External XIP flash, DMA, cache coherency/timing, graphics, Ethernet, cryptographic accelerators, flash option bytes, bank swapping and partial flash-word force writes are outside these profiles. Native H7 FDCAN completes transmissions without modeling missing bus acknowledgments. H730/H750's single internal sector cannot independently hold an erasable bootloader and application. H7R/S bootflash support does not imply support for an application's external memory device.
 
+## H72x/H73x OCTOSPI and HyperBus overlay
+
+`renode/platforms/stm32h72x-73x-octospi.repl` adds, on top of `stm32h743.repl`, the parts an H723/H725/H730/H733/H735 board with HyperBus memory needs:
+
+- `octospi1`/`octospi2` (`SedsStm32Octospi`, RM0468 ch. 25): indirect read/write, memory-mapped mode, HyperBus latency (HLCR), the BUSY rules (BUSY rises on the first memory-mapped access, register writes while BUSY are ignored, ABORT clears it), and DEVSIZE. An access to the mapped window outside memory-mapped mode is logged as `SEDS_OCTOSPI<n>_AXI_ERROR`. The kernel clock comes from the RCC registers. Not modelled: regular-command (SPI/OPI) protocols, automatic status polling, DMA, timeout counter, DLYB tuning, signal timing.
+- `octospim` (RM0468 ch. 26): port routing check only.
+- `iwdg1` at 0x58004800 and RCC_RSR reset flags (RM0468 8.7.38): power-on value 0x00FA0000, SFTRSTF/IWDG1RSTF on later resets, RMVF clear.
+- `vrefbuf` guard at 0x58003C00: any write is logged as `SEDS_VREFBUF_WRITE` (for boards whose VREF+ is driven externally).
+- `usart2`.
+
+Board files attach the memories with `SedsHyperBusMemories.cs`:
+
+- `SedsHyperFlashS26HL` (Infineon S26HL512T, datasheet 002-12337): ID/CFI, status, word and buffer program, sector/chip erase, suspend/resume, typical or worst-case busy times. There is no read-while-write: array reads during program or erase return busy data and are counted. `hyperBusDefaultBoot: false` models the "x1 default boot" ordering option, which starts in SPI mode. `eraseTimeScale` shortens erase busy time for long runs; it is a simulation-speed setting, logged as `SEDS_NOT_MODELLED`.
+- `SedsHyperRam`: CR0/CR1, latency, deep power-down, CS# low time against REFRESH. The generic HyperRAM register layout is used, not a specific datasheet.
+
+`SedsRegisterStore` is a placeholder for an unmodelled peripheral. Registers read back what was written, and the first access is logged as `SEDS_NOT_MODELLED`.
+
+`renode/tests/h7-octospi.resc` checks these contracts.
+
 Validation includes every catalog entry's geometry and RAM boundaries, overlay generation, and Renode instruction-level flash contracts for all three flash profiles (`renode/tests/h7-flash.resc`, `h7ab-flash.resc`, and `h7rs-flash.resc`). Run `cargo test` and `scripts/test-image.sh IMAGE` against a newly built image.
 
 Hardware references: [ST H7 family overview](https://www.st.com/en/microcontrollers-microprocessors/stm32h7-series.html), [ST H7 CMSIS headers](https://github.com/STMicroelectronics/cmsis-device-h7/tree/master/Include), [ST H7RS CMSIS headers](https://github.com/STMicroelectronics/cmsis-device-h7rs/tree/main/Include), [H742/H743 datasheet, memory map](https://www.st.com/resource/en/datasheet/stm32h742vi.pdf), and [H7S3/S7 datasheet, embedded SRAM](https://www.st.com/resource/en/datasheet/stm32h7s3v8.pdf).

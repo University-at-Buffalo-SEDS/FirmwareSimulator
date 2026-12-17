@@ -1,0 +1,14 @@
+// H7 Prototype external memories on the OCTOSPI overlay: S26HL512T HyperFlash
+// on OCTOSPI1 (0x90000000) and a 64 MiB HyperRAM on OCTOSPI2 (0x70000000).
+hyperflashArray: Memory.MappedMemory
+    size: 0x4000000
+hyperramArray: Memory.MappedMemory
+    size: 0x4000000
+hyperflash: Miscellaneous.SedsHyperFlashS26HL
+    array: hyperflashArray
+    controller: octospi1
+hyperram: Miscellaneous.SedsHyperRam
+    array: hyperramArray
+    controller: octospi2
+sram: Memory.MappedMemory @ sysbus 0x24000000
+    size: 0x50000

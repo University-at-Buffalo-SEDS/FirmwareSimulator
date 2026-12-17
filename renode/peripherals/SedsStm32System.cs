@@ -22,7 +22,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         {
             uint value;
             registers.TryGetValue(offset, out value);
-            if(offset == ResetFlagsOffset) value |= resetFlags;
+            if(offset == ResetFlagsOffset || (variant == "h7" && offset == H7C1ResetFlagsOffset)) value |= resetFlags;
             if(variant == "h5" && offset == 0xF0)
             {
                 value &= ~((1u << 27) | 2u);
@@ -48,6 +48,16 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
 
         public void WriteDoubleWord(long offset, uint value)
         {
+            if(variant == "h7" && (offset == ResetFlagsOffset || offset == H7C1ResetFlagsOffset))
+            {
+                // RM0468 8.7.38: RCC_RSR (0x0D0, alias RCC_C1_RSR 0x130). The
+                // flags in bits 30:17 are read-only; RMVF (bit 16) is set and
+                // cleared by software and clears the flags while set.
+                if((value & (1u << 16)) != 0) resetFlags = 0;
+                registers[ResetFlagsOffset] = value & (1u << 16);
+                writes++;
+                return;
+            }
             if(offset == ResetFlagsOffset)
             {
                 if((value & (1u << 23)) != 0) resetFlags = 0;
@@ -106,6 +116,17 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 registers[0x90] = backup;
             }
             writes = clockSwitches = 0;
+            if(variant == "h7")
+            {
+                // RM0468 8.7.38: the first reset is the power-on reset
+                // (0x00FA0000: LPWR clear, POR, PIN, BOR, D2, D1, CPU). Later
+                // machine resets come from the IWDG (noted by the IWDG model) or
+                // from the CPU's SYSRESETREQ, which also pulls NRST (PINRSTF).
+                if(!h7PoweredOn) { resetFlags = 0x00FA0000u; h7PoweredOn = true; }
+                else if(h7WatchdogPending) resetFlags |= (1u << 26) | (1u << 22) | (1u << 17);
+                else resetFlags |= (1u << 24) | (1u << 22) | (1u << 17);
+                h7WatchdogPending = false;
+            }
             if(H5RtcClockChanged != null) H5RtcClockChanged();
         }
         public event Action H5RtcClockChanged;
@@ -120,8 +141,15 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             get { uint value; return variant == "g4" && registers.TryGetValue(0x90, out value) && (value & (1u << 16)) != 0; }
         }
 
-        public void NoteWatchdogReset() { resetFlags |= 1u << 29; }
-        private long ResetFlagsOffset { get { return variant == "g4" ? 0x94 : (variant == "h5" || variant == "u5" ? 0xF4 : -1); } }
+        public void NoteWatchdogReset()
+        {
+            if(variant == "h7") h7WatchdogPending = true; // IWDG1RSTF is applied by the reset itself.
+            else resetFlags |= 1u << 29;
+        }
+        public uint GetResetFlags() { return resetFlags; }
+        private long ResetFlagsOffset { get { return variant == "g4" ? 0x94 : (variant == "h5" || variant == "u5" ? 0xF4 : (variant == "h7" ? 0xD0 : -1)); } }
+        private const long H7C1ResetFlagsOffset = 0x130;
+        private bool h7PoweredOn, h7WatchdogPending;
         // Reset cause survives a peripheral/machine reset until firmware clears RMVF.
         private uint resetFlags;
         private readonly string variant;
