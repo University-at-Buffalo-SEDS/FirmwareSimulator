@@ -32,3 +32,13 @@ for w, val in ((0x555, 0xAA), (0x2AA, 0x55), (0x555, 0xA0)):
     indirect_write16(O1, w, val)
 indirect_write16(O1, 0x1000, 0x1234)
 assert fl.GetPrograms() == 1
+
+# HASH (RM0468 ch. 37): SHA-256("abc") with byte-swapped (8-bit) data.
+H = 0x48021400
+b.WriteDoubleWord(H + 0x00, (1 << 18) | (1 << 7) | (2 << 4) | (1 << 2))  # ALGO=SHA-256, DATATYPE=8b, INIT
+b.WriteDoubleWord(H + 0x08, 24)                                          # NBLW: 24 valid bits
+b.WriteDoubleWord(H + 0x04, 0x00636261)                                  # 'a','b','c' in memory order
+b.WriteDoubleWord(H + 0x08, 24 | (1 << 8))                               # DCAL
+assert b.ReadDoubleWord(H + 0x24) & 2                                    # DCIS
+assert b.ReadDoubleWord(H + 0x310) == 0xba7816bf and b.ReadDoubleWord(H + 0x32C) == 0xf20015ad
+print('HASH_SHA256_PASS')

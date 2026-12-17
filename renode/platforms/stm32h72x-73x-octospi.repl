@@ -26,3 +26,6 @@ vrefbuf: Miscellaneous.SedsStm32VrefbufGuard @ sysbus 0x58003C00
 usart2: UART.SedsStm32Uart @ sysbus 0x40004400
     frequency: 130000000
     IRQ -> nvic@38
+hash: Miscellaneous.SedsStm32Hash @ sysbus 0x48021400
+    preinit:
+        include @/opt/firmware-sim/renode/peripherals/SedsStm32Hash.cs
