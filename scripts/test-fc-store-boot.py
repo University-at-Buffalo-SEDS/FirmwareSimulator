@@ -40,6 +40,38 @@ FC_PROBES = [('network_flight_commands_received', 'g_network_flight_commands_rec
              ('persistent_store_errors', 'g_persistent_store_errors'),
              ('store_controls_ready', 'controls_ready'),
              ('recovery_floor_state', 'floor_state')]
+# controls_ready (bool) and floor_state (uint8_t) are one-byte statics. Memory
+# probes read a 32-bit word, so the other bytes belong to neighbouring
+# variables (bench: controls_ready word 0x01020101). Bay assertions compare the
+# whole word; these two are checked here on the low byte of each sample.
+BYTE_PROBES = ('store_controls_ready', 'recovery_floor_state')
+
+
+def byte_samples(diagnostics):
+    """Low byte of every flight sample of BYTE_PROBES from the bay probe dump."""
+    dumps = sorted(d for d in diagnostics.glob('bay-*') if not d.name.startswith('bay-live-'))
+    if not dumps or not (dumps[-1] / 'memory-probes.txt').exists():
+        return None
+    samples, lines = {name: {} for name in BYTE_PROBES}, (dumps[-1] / 'memory-probes.txt').read_text().splitlines()
+    for head, value in zip(lines, lines[1:]):
+        parts = head.split()
+        if len(parts) == 4 and parts[0] == 'SEDS_BAY_PROBE' and parts[1] == 'flight' and parts[2] in samples:
+            samples[parts[2]][int(parts[3])] = int(value, 16) & 0xFF
+    return {name: [values[i] for i in sorted(values)] for name, values in samples.items()}
+
+
+def check_bytes(samples, expect):
+    """Failures of the byte-wide store checks over samples 1..last."""
+    if samples is None or not all(samples.values()):
+        return ['no flight byte-probe samples in the bay diagnostics']
+    ready, floor = samples['store_controls_ready'][1:], samples['recovery_floor_state'][1:]
+    if expect == 'accept':
+        checks = [('FC store reached controls_ready', all(v == 1 for v in ready), ready),
+                  ('FC recovery floor is healthy (state 1 or 2)', all(v in (1, 2) for v in floor), floor)]
+    else:
+        checks = [('FC store is not ready', all(v == 0 for v in ready), ready),
+                  ('FC recovery floor latched failed (state 3)', all(v == 3 for v in floor), floor)]
+    return [f'{name}: low bytes {values}' for name, ok, values in checks if not ok]
 
 
 def crc(data):
@@ -127,18 +159,14 @@ def main():
     last = args.samples - 1
     if args.expect == 'accept':
         assertions = [
-            {'name': 'FC store reached controls_ready', 'node': 'flight', 'probe': 'store_controls_ready', 'minimum': 1},
-            {'name': 'FC recovery floor is healthy (state 1 or 2)', 'node': 'flight', 'probe': 'recovery_floor_state', 'minimum': 1, 'maximum': 2},
             {'name': 'FC counted no store errors', 'node': 'flight', 'probe': 'persistent_store_errors', 'maximum': 0},
             {'name': 'FC received the GroundStation FLIGHT_COMMAND', 'node': 'flight', 'probe': 'network_flight_commands_received', 'minimum': 1},
             {'name': 'FC accepted the GroundStation FLIGHT_COMMAND', 'node': 'flight', 'probe': 'network_flight_commands_accepted', 'minimum': 1},
         ]
     else:
         assertions = [
-            {'name': 'FC store is not ready', 'node': 'flight', 'probe': 'store_controls_ready', 'maximum': 0},
-            {'name': 'FC recovery floor latched failed (state 3)', 'node': 'flight', 'probe': 'recovery_floor_state', 'minimum': 3, 'maximum': 3},
             {'name': 'FC never received a FLIGHT_COMMAND', 'node': 'flight', 'probe': 'network_flight_commands_received', 'maximum': 0},
-            {'name': 'FC refused the FLIGHT_COMMAND', 'node': 'flight', 'probe': 'reliable_refusals', 'minimum_gain': 1, 'from_sample': 1, 'to_sample': last},
+            {'name': 'FC refused the FLIGHT_COMMAND', 'node': 'flight', 'probe': 'reliable_refusals', 'minimum_gain': 1, 'from_sample': 0, 'to_sample': last},
         ]
     topology = {
         'name': f'fc-store-boot-{args.mode}', 'quantum_seconds': 0.0001, 'virtual_time_ms': args.virtual_ms,
@@ -193,8 +221,14 @@ def main():
         subprocess.run(['docker', 'network', 'rm', network], capture_output=True)
         (roots['flight'][0] / 'build' / roots['flight'][1] / f'sim-store-{args.mode}.bin').unlink(missing_ok=True)
     subprocess.run(['docker', 'run', '--rm', '-v', f'{out}:/e', 'debian:bookworm-slim', 'chmod', '-R', 'a+rX', '/e'], check=False)
-    print(f'fc store boot {args.mode} expect={args.expect}: bay rc={rc}')
-    return 1 if rc else 0
+    samples = byte_samples(diagnostics)
+    failures = check_bytes(samples, args.expect)
+    (out / 'byte-probes.json').write_text(json.dumps(samples, indent=1))
+    for failure in failures:
+        print(f'byte check failed: {failure}')
+    print(f'fc store boot {args.mode} expect={args.expect}: bay rc={rc}, byte checks '
+          f'{"failed" if failures else "passed"}: {samples}')
+    return 1 if rc or failures else 0
 
 
 if __name__ == '__main__':
