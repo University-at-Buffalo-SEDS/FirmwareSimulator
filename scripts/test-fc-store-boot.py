@@ -24,7 +24,7 @@ refusals counted, store not ready).
 usage: test-fc-store-boot.py EVIDENCE --mode MODE --rf ROOT:SUBDIR --pb ROOT:SUBDIR
        --flight ROOT:SUBDIR --image IMAGE [--expect accept|refuse]
 """
-import argparse, importlib.util, json, os, struct, subprocess, sys, threading, zlib
+import argparse, importlib.util, json, os, struct, subprocess, sys, tempfile, threading, zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -129,6 +129,8 @@ def main():
     diagnostics = out / 'diagnostics'
     for sub in ('', 'temp', 'state'):
         (diagnostics / sub).mkdir(mode=0o777, exist_ok=True); (diagnostics / sub).chmod(0o777)
+    retained_dir = tempfile.TemporaryDirectory(prefix='fc-store-boot-')
+    os.chmod(retained_dir.name, 0o755)
     roots = {name: (Path(spec.rsplit(':', 1)[0]).resolve(), spec.rsplit(':', 1)[1])
              for name, spec in (('rf', args.rf), ('power', args.pb), ('flight', args.flight))}
     for name, (root, subdir) in roots.items():
@@ -145,11 +147,12 @@ def main():
             width = memory.get('persistent_data_write_size', 16)
             flash[start:start + memory['persistent_data_size']] = store_image(
                 args.mode, memory['persistent_data_size'] // 2, width)
-            retained = Path('build', subdir, f'sim-store-{args.mode}.bin')
-            (root / retained).write_bytes(flash)
+            # The store image lives in a host temp dir mounted read-only at /retained, never in the FC root.
+            retained = Path(retained_dir.name) / f'sim-store-{args.mode}.bin'
+            retained.write_bytes(flash); retained.chmod(0o644)
             (out / retained.name).write_bytes(flash)
             # ST-Link programming ends with a reset: no inherited flash status.
-            layout['dfu_factory_flash'] = {'handoff_flash_status': 0, 'retained_image': str(retained)}
+            layout['dfu_factory_flash'] = {'handoff_flash_status': 0, 'retained_image': f'/retained/{retained.name}'}
         (config / f'{name}.json').write_text(json.dumps(layout, indent=1))
     (config / 'comms.json').write_text(json.dumps({'version': 1,
         'av_bay': {'interface': 'serial', 'port': '/dev/ttyAMA0', 'baud_rate': 115200, 'protocol': 'raw_uart'},
@@ -204,7 +207,7 @@ def main():
     subprocess.run(['docker', 'network', 'create', '--internal', network], check=True, capture_output=True)
     command = ['docker', 'run', '--rm', '--name', name, '--cpus', '4', '--memory', '12g', '--pids-limit', '512', '--network', network,
                '--group-add', str(os.getgid()), '-e', 'TMPDIR=/diagnostics/temp', '-e', 'FIRMWARE_SIM_DIAGNOSTICS_DIR=/diagnostics',
-               '-v', f'{config}:/simulation:ro', '-v', f'{diagnostics}:/diagnostics',
+               '-v', f'{config}:/simulation:ro', '-v', f'{retained_dir.name}:/retained:ro', '-v', f'{diagnostics}:/diagnostics',
                '-v', f'{out / "gs-data"}:/opt/groundstation/data', '-v', f'{out / "gs-backend-data"}:/opt/groundstation/backend/data']
     if args.simulator_root:
         sim = args.simulator_root.resolve()
@@ -219,7 +222,7 @@ def main():
             rc = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT).returncode
     finally:
         subprocess.run(['docker', 'network', 'rm', network], capture_output=True)
-        (roots['flight'][0] / 'build' / roots['flight'][1] / f'sim-store-{args.mode}.bin').unlink(missing_ok=True)
+        retained_dir.cleanup()
     subprocess.run(['docker', 'run', '--rm', '-v', f'{out}:/e', 'debian:bookworm-slim', 'chmod', '-R', 'a+rX', '/e'], check=False)
     samples = byte_samples(diagnostics)
     failures = check_bytes(samples, args.expect)

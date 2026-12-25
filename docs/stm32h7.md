@@ -45,7 +45,7 @@ These are functional profiles, not board-qualified H7 firmware targets. H745/H74
 
 - `octospi1`/`octospi2` (`SedsStm32Octospi`, RM0468 ch. 25): indirect read/write, memory-mapped mode, HyperBus latency (HLCR), the BUSY rules (BUSY rises on the first memory-mapped access, register writes while BUSY are ignored, ABORT clears it), and DEVSIZE. An access to the mapped window outside memory-mapped mode is logged as `SEDS_OCTOSPI<n>_AXI_ERROR`. The kernel clock comes from the RCC registers. Not modelled: regular-command (SPI/OPI) protocols, automatic status polling, DMA, timeout counter, DLYB tuning, signal timing.
 - `octospim` (RM0468 ch. 26): port routing check only.
-- `iwdg1` at 0x58004800 and RCC_RSR reset flags (RM0468 8.7.38): power-on value 0x00FA0000, SFTRSTF/IWDG1RSTF on later resets, RMVF clear.
+- `iwdg1` at 0x58004800 and RCC_RSR reset flags (RM0468 8.7.38): power-on value 0x00FA0000, SFTRSTF/IWDG1RSTF on later resets, RMVF clear. The RCC_RSR flags live in the RCC model (`SedsStm32System`), so they apply on every profile with the `h7` RCC variant (`stm32h743.repl` and the H7 parts built on it, with or without this overlay; not H7R/S): RCC_RSR (0x0D0) and RCC_C1_RSR (0x130) are no longer plain register storage; bits 30:17 are read-only flags and only RMVF (bit 16) is stored.
 - `vrefbuf` guard at 0x58003C00: any write is logged as `SEDS_VREFBUF_WRITE` (for boards whose VREF+ is driven externally).
 - `usart2`.
 - `hash` (`SedsStm32Hash`, RM0468 ch. 37): SHA-1, MD5, SHA-224 and SHA-256 with DATATYPE swaps, NBLW/DCAL and the digest registers. HMAC, DMA, interrupts and context swap are not modelled.

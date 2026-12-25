@@ -45,7 +45,8 @@ pub struct BoardLayout {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DfuFactoryFlash {
-    /// Firmware-root-relative image of the whole part before the DFU flash.
+    /// Image of the whole part before the DFU flash: firmware-root-relative, or an
+    /// absolute path inside the executor (a mounted directory).
     /// Omitted means a blank part.
     #[serde(default)]
     pub retained_image: Option<PathBuf>,
