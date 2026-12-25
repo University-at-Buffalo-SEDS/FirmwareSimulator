@@ -1,6 +1,7 @@
 //! hybrid_motor.rs and model/ are vendored from GroundStation26 backend/src/apogee_planner/{hybrid.rs,model/}; the
-//! copies must stay byte-identical so the planner and the plant fly the same motor. Skipped without a GroundStation26
-//! checkout: `GS_REPO`, else `../GroundStation26` beside this repository.
+//! data copies must stay byte-identical so the planner and the plant fly the same motor. hybrid_motor.rs differs from
+//! GS only in its data source (the synthetic fallback, see build.rs), so only the data is compared, and only when the
+//! build uses the real files. Skipped without a GroundStation26 checkout: `GS_REPO`, else `../GroundStation26`.
 use std::path::PathBuf;
 
 const FILES: [(&str, &str); 6] = [
@@ -24,8 +25,12 @@ fn vendored_hybrid_motor_matches_the_groundstation_copy() {
         eprintln!("skipped: no GroundStation26 checkout (set GS_REPO)");
         return;
     };
+    if super::hybrid_motor::SYNTHETIC_DATA {
+        eprintln!("skipped: the build uses the synthetic motor data");
+        return;
+    }
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    for (mine, theirs) in FILES {
+    for (mine, theirs) in FILES.into_iter().skip(1) {
         let a = std::fs::read(root.join(mine)).unwrap();
         let b = std::fs::read(gs.join(theirs)).unwrap_or_else(|e| panic!("{}: {e}", gs.join(theirs).display()));
         assert!(a == b, "{mine} differs from GroundStation26 {theirs}: copy it again");

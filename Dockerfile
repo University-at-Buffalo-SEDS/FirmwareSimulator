@@ -67,7 +67,7 @@ RUN dotnet /radio-check/RadioMedium.dll
 
 FROM rust:1.98-bookworm AS builder
 WORKDIR /src
-COPY Cargo.toml Cargo.lock* ./
+COPY Cargo.toml Cargo.lock* build.rs ./
 COPY src src
 COPY core core
 COPY mcu mcu

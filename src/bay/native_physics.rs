@@ -706,6 +706,7 @@ mod tests {
 
     /// The plant's tank at the 2026-11-16 fire (5.65 kg reading, 404.1 psig saturated, about -3 C) burned by the hybrid
     /// model with that fire's circular-port grain: (impulse N s, peak N, burn s, peak chamber psig, tank psig trace).
+    #[cfg(real_motor_data)]
     pub(crate) fn burn_11_16(dt: f64) -> (f64, f64, f64, f64, Vec<f64>) {
         let m = MotorParams { hybrid_grain: Some("cylindrical_preset".into()), ..Default::default() };
         let p = m.hybrid_params(RUN_TANK_VOLUME_M3);
@@ -736,6 +737,7 @@ mod tests {
         (impulse, peak, off - on.unwrap_or(0.0), peak_pc, tank)
     }
 
+    #[cfg(real_motor_data)] // the fire's numbers need the real motor data, not the synthetic placeholders
     #[test]
     fn hybrid_motor_burns_the_11_16_fire_from_the_plant_tank() {
         // measured: 9.19 kN s (tools/flight_profile/motors/testfire_20261116.json), 5.65 s, about 3.3 kN peak

@@ -382,6 +382,13 @@ starts the bay itself and connects to it like hardware (GroundStation26 `docs/fi
   still drives the tank and chamber; GroundStation26's thrust-source ground test uses it. After copying a new
   model from GS, `cargo test hybrid_motor` checks the vectors and that the copies match (`GS_REPO`, else
   `../GroundStation26`).
+* Motor data: the team's motor files (`src/bay/model/hybrid_motor.json`, `sweet_v6_cea.json`, `sweet_v6_grain.json`,
+  `hybrid_vectors.json`) are kept out of git (`.git/info/exclude`). With all four present `build.rs` builds with them;
+  without them (a clean clone, CI, the published image) it uses the committed SYNTHETIC placeholders in
+  `src/bay/model/synthetic/` (`scripts/synthetic-motor-data.py`: invented round numbers, not the team's motor) and
+  prints a Cargo warning. Only some of the four present stops the build. `status.json` `motor.data` says `"real"` or
+  `"synthetic"`; flights and burns on synthetic data are not predictions. The vector, 2026-11-16 fire and GS-copy
+  tests run only with the real data.
 * Pace without catch-up: the station leads network time from its own wall clock, and every board's network time
   follows it on virtual time. A bay that fell behind (a slow board boot, host load) and then raced to catch up ran
   every board's clock 3-4x fast for seconds: the boards led the station's network time, named diverged epochs, the

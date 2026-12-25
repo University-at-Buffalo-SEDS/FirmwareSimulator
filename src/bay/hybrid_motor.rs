@@ -1248,13 +1248,26 @@ pub fn curve_for_flight(b: &Burn, dt_out: f64) -> (Vec<f64>, Vec<f64>, Vec<f64>)
 
 // ------------------------------------------------------------------ committed model files
 
-/// The committed copies of tools/flight_profile/motors/{hybrid_motor,sweet_v6_cea,sweet_v6_grain,hybrid_vectors}.json
-/// (the planner tests check they match tools/).
+/// The local copies of tools/flight_profile/motors/{hybrid_motor,sweet_v6_cea,sweet_v6_grain,hybrid_vectors}.json
+/// (kept out of git), when build.rs finds all four (cfg `real_motor_data`).
+#[cfg(real_motor_data)]
 pub const SPEC_JSON: &str = include_str!("model/hybrid_motor.json");
+#[cfg(real_motor_data)]
 pub const CEA_JSON: &str = include_str!("model/sweet_v6_cea.json");
+#[cfg(real_motor_data)]
 pub const GRAIN_JSON: &str = include_str!("model/sweet_v6_grain.json");
-#[cfg(test)]
+#[cfg(all(test, real_motor_data))]
 pub const VECTORS_JSON: &str = include_str!("model/hybrid_vectors.json");
+/// Without them: committed SYNTHETIC placeholders (scripts/synthetic-motor-data.py), invented numbers so a clean
+/// checkout builds; burns flown on them are not predictions of the team's motor.
+#[cfg(not(real_motor_data))]
+pub const SPEC_JSON: &str = include_str!("model/synthetic/hybrid_motor.json");
+#[cfg(not(real_motor_data))]
+pub const CEA_JSON: &str = include_str!("model/synthetic/sweet_v6_cea.json");
+#[cfg(not(real_motor_data))]
+pub const GRAIN_JSON: &str = include_str!("model/synthetic/sweet_v6_grain.json");
+/// True when the build uses the synthetic placeholder data.
+pub const SYNTHETIC_DATA: bool = cfg!(not(real_motor_data));
 
 pub fn spec() -> &'static Value {
     static SPEC: OnceLock<Value> = OnceLock::new();
@@ -1291,6 +1304,7 @@ mod tests {
         assert!((a - b).abs() <= tol.max(1e-9), "{what}: {a} vs {b} (rel {})", (a - b) / b.abs().max(1e-12));
     }
 
+    #[cfg(real_motor_data)]
     fn vectors() -> Value {
         serde_json::from_str(VECTORS_JSON).unwrap()
     }
@@ -1313,6 +1327,7 @@ mod tests {
         assert!(n2o_enthalpy_cal_mol(293.15, false) > 18400.0);
     }
 
+    #[cfg(real_motor_data)]
     #[test]
     fn components_match_the_python_vectors() {
         let v = vectors();
@@ -1374,6 +1389,7 @@ mod tests {
         }
     }
 
+    #[cfg(real_motor_data)]
     #[test]
     fn spec_parameters_match_the_python_params() {
         let v = vectors();
@@ -1387,6 +1403,7 @@ mod tests {
         }
     }
 
+    #[cfg(real_motor_data)]
     #[test]
     fn full_burns_match_the_python_vectors() {
         let v = vectors();
@@ -1432,6 +1449,7 @@ mod tests {
         }
     }
 
+    #[cfg(real_motor_data)]
     #[test]
     fn the_calibrated_model_reproduces_the_2026_11_16_fire() {
         // The measured curve (tools/flight_profile/motors/testfire_20261116.csv): 9.19 kN s +-0.9, 5.65 s burn.
@@ -1563,5 +1581,24 @@ mod tests {
         let c_par = data().cea.lookup(7.0, 3.4e6, liquid, 0.0)[0];
         close(c_par, 1600.0, 0.02, "c* peak");
         assert!(data().cea.lookup(7.0, 3.4e6, liquid, 0.3)[0] < c_par + 30.0);
+    }
+
+    #[test]
+    fn the_data_source_follows_the_build() {
+        let marked = spec()["_synthetic"].as_bool() == Some(true);
+        assert_eq!(
+            marked, SYNTHETIC_DATA,
+            "the synthetic files say so, the real ones do not"
+        );
+        // either data set burns: thrust, a burnout and fuel used
+        let p = calibrated(None);
+        let b = simulate(&p, data(), 6.0, 15.0, 0.0, ATM, 0.01);
+        assert!(
+            b.summary.impulse_ns > 1000.0
+                && b.summary.burn_time_s > 1.0
+                && b.summary.fuel_used_kg > 0.1,
+            "{:?}",
+            b.summary
+        );
     }
 }

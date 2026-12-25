@@ -1,0 +1,19 @@
+{
+ "_about": "SYNTHETIC placeholder data (scripts/synthetic-motor-data.py): invented round numbers, NOT the team's motor. Simulator results flown on it are not predictions.",
+ "_synthetic": true,
+ "r_edges_m": [
+  0.015,
+  0.020999999999999998,
+  0.027,
+  0.033,
+  0.039,
+  0.045
+ ],
+ "abs_share": [
+  0.2,
+  0.2,
+  0.2,
+  0.2,
+  0.2
+ ]
+}
