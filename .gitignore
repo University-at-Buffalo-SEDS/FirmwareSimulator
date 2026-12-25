@@ -41,3 +41,10 @@ $RECYCLE.BIN/
 *.log
 # Recorded test data stays in git.
 !**/*fixtures*/**/*.log
+
+# The team's motor data (CEA tables, motor design): local only, never in git; build.rs falls back to
+# src/bay/model/synthetic/ without them.
+/src/bay/model/hybrid_motor.json
+/src/bay/model/sweet_v6_cea.json
+/src/bay/model/sweet_v6_grain.json
+/src/bay/model/hybrid_vectors.json

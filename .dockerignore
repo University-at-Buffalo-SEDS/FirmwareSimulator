@@ -6,3 +6,9 @@ tests/uart-concurrency/obj
 
 tests/**/bin
 tests/**/obj
+
+# The team's motor data never enters an image: images always build with src/bay/model/synthetic/.
+src/bay/model/hybrid_motor.json
+src/bay/model/sweet_v6_cea.json
+src/bay/model/sweet_v6_grain.json
+src/bay/model/hybrid_vectors.json
