@@ -18,7 +18,7 @@
    "source": "synthetic placeholder"
   },
   "wall_cp": {
-   "value": 900.0,
+   "value": 780.0,
    "unit": "J/kg/K",
    "source": "synthetic placeholder"
   },
@@ -33,7 +33,7 @@
    "source": "synthetic placeholder"
   },
   "injector_holes": {
-   "value": 20.0,
+   "value": 24.0,
    "unit": "",
    "source": "synthetic placeholder"
   },
@@ -43,7 +43,7 @@
    "source": "synthetic placeholder"
   },
   "injector_cd": {
-   "value": 0.6,
+   "value": 0.55,
    "unit": "",
    "source": "synthetic placeholder",
    "sigma": 0.1
@@ -99,20 +99,20 @@
    "source": "synthetic placeholder"
   },
   "test_ambient_pa": {
-   "value": 100000.0,
+   "value": 85000.0,
    "unit": "Pa",
    "source": "synthetic placeholder"
   }
  },
  "model": {
   "eta_cstar": {
-   "value": 0.9,
+   "value": 0.7,
    "unit": "",
    "source": "synthetic placeholder",
    "sigma": 0.05
   },
   "eta_nozzle": {
-   "value": 0.95,
+   "value": 0.8,
    "unit": "",
    "source": "synthetic placeholder"
   },
@@ -175,17 +175,17 @@
     "source": "synthetic placeholder"
    },
    "grain_od_m": {
-    "value": 0.09,
+    "value": 0.1,
     "unit": "m",
     "source": "synthetic placeholder"
    },
    "paraffin_rho": {
-    "value": 920.0,
+    "value": 800.0,
     "unit": "kg/m^3",
     "source": "synthetic placeholder"
    },
    "abs_rho": {
-    "value": 1050.0,
+    "value": 1150.0,
     "unit": "kg/m^3",
     "source": "synthetic placeholder"
    },
@@ -208,7 +208,7 @@
     "source": "synthetic placeholder"
    },
    "star_tip_radius_m": {
-    "value": 0.035,
+    "value": 0.04,
     "unit": "m",
     "source": "synthetic placeholder"
    },
@@ -228,17 +228,17 @@
     "source": "synthetic placeholder"
    },
    "grain_od_m": {
-    "value": 0.09,
+    "value": 0.1,
     "unit": "m",
     "source": "synthetic placeholder"
    },
    "paraffin_rho": {
-    "value": 920.0,
+    "value": 800.0,
     "unit": "kg/m^3",
     "source": "synthetic placeholder"
    },
    "abs_rho": {
-    "value": 1050.0,
+    "value": 1150.0,
     "unit": "kg/m^3",
     "source": "synthetic placeholder"
    },
@@ -254,8 +254,8 @@
  "calibrated": {
   "_about": "SYNTHETIC placeholder data (scripts/synthetic-motor-data.py): invented round numbers, NOT the team's motor. Simulator results flown on it are not predictions.",
   "values": {
-   "injector_cd": 0.6,
-   "eta_cstar": 0.9,
+   "injector_cd": 0.55,
+   "eta_cstar": 0.7,
    "vapour_cd_scale": 1.0,
    "wall_coupling": 0.5
   }
