@@ -12,8 +12,17 @@ be flashed, so this never touches a checkout:
   2. applies the patch and writes Core/Inc/fc_sim_launch_config.h with
      SIM_SELF_LAUNCH_MS (the patch has no default and refuses to compile
      without that header and without SEDS_FIRMWARE_SIM_TEST=1);
-  3. builds it with SEDS_FIRMWARE_SIM_TEST=1 (`build.py build --release
-     --no-sign`) and leaves SIM-ONLY-DO-NOT-FLASH.txt beside the build.
+  3. builds it with SEDS_FIRMWARE_SIM_TEST=1 (`build.py build --release`)
+     and leaves SIM-ONLY-DO-NOT-FLASH.txt beside the build.
+
+Signing: never --no-sign. With SEDS_FIRMWARE_SIM_TEST=1 the FC's
+cmake/launchcore_signing.py picks its simulator mode
+(LAUNCHCORE_SIGNING_TEST_KEY=ON): a throwaway key made in the build tree,
+which the image's bootloader alone trusts. A sim factory image flashed by
+mistake then holds a bootloader that refuses team-signed images, and a
+vehicle bootloader refuses the sim application; a no-sign bootloader would
+run anything. FC trees without that mode (older than LaunchCore 3.0 test-key
+support) are refused, and the build log must say the simulator key was used.
 
 usage: build-fc-sim-image.py FC_CHECKOUT OUT [--ref HEAD] [--patch PATCH]
        [--self-launch-ms 30000]
@@ -24,6 +33,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 DEFAULT_PATCH = HERE / 'fixtures' / 'fc-sim-inflight-launch.patch'
 MARKER = 'SIM-ONLY-DO-NOT-FLASH.txt'
+# No --no-sign: SEDS_FIRMWARE_SIM_TEST=1 selects the FC's simulator test key.
+BUILD_COMMAND = ['build.py', 'build', '--release']
+TEST_KEY_LINE = 'LaunchCore signing: simulator build: throwaway test key'
 
 
 def check_out_dir(checkout, out):
@@ -47,19 +59,41 @@ def export(checkout, ref, out, patch, self_launch_ms):
     commit = subprocess.run(['git', '-C', str(checkout), 'rev-parse', '--short', ref], check=True,
                             capture_output=True, text=True).stdout.strip()
     (out / MARKER).write_text(f'Simulator-only FC build of {commit} with {Path(patch).name} '
-                              f'(SIM_SELF_LAUNCH_MS {self_launch_ms}). Never flash it.\n')
+                              f'(SIM_SELF_LAUNCH_MS {self_launch_ms}), signed with a throwaway simulator test key '
+                              'that no vehicle bootloader trusts. Never flash it.\n')
     return commit
 
 
+def check_test_key_support(out):
+    """Refuse an FC tree whose build cannot sign with a simulator test key:
+    without it the build would want the team key (or need --no-sign)."""
+    signing = Path(out) / 'cmake' / 'launchcore_signing.py'
+    cmake = Path(out) / 'cmake' / 'launchcore_stm32.cmake'
+    text = signing.read_text(errors='replace') if signing.is_file() else ''
+    if ('LAUNCHCORE_SIGNING_TEST_KEY' not in text or 'SEDS_FIRMWARE_SIM_TEST' not in text
+            or not cmake.is_file() or 'LAUNCHCORE_SIGNING_TEST_KEY' not in cmake.read_text(errors='replace')):
+        raise SystemExit(f'{out}: this FC tree has no LaunchCore simulator test key '
+                         '(LAUNCHCORE_SIGNING_TEST_KEY); refusing a team-key or no-sign sim image')
+
+
+def check_build_log(text, log='the build log'):
+    """The build must be the simulator's and signed with the throwaway key."""
+    if not re.search(r'Simulator instrumentation:\s+ON', text):
+        raise SystemExit(f'FC build did not configure SEDS_FIRMWARE_SIM_TEST=ON, see {log}')
+    if TEST_KEY_LINE not in text or re.search(r'LaunchCore signing: (no-sign|flight build)', text):
+        raise SystemExit(f'FC build was not signed with the simulator test key, see {log}')
+
+
 def build(out, log):
+    check_test_key_support(out)
     env = dict(os.environ, SEDS_FIRMWARE_SIM_TEST='1')
     with open(log, 'w') as handle:
-        rc = subprocess.run([sys.executable, 'build.py', 'build', '--release', '--no-sign'], cwd=out, env=env,
+        # No terminal: a build that asked for a passphrase would be a team-key build.
+        rc = subprocess.run([sys.executable, *BUILD_COMMAND], cwd=out, env=env, stdin=subprocess.DEVNULL,
                             stdout=handle, stderr=subprocess.STDOUT).returncode
     if rc:
         raise SystemExit(f'FC sim build failed (rc {rc}), see {log}')
-    if not re.search(r'Simulator instrumentation:\s+ON', Path(log).read_text(errors='replace')):
-        raise SystemExit(f'FC build did not configure SEDS_FIRMWARE_SIM_TEST=ON, see {log}')
+    check_build_log(Path(log).read_text(errors='replace'), log)
 
 
 def main():

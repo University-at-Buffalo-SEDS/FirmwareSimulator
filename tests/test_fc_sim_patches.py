@@ -93,5 +93,48 @@ class ThrowawayCopy(unittest.TestCase):
             self.assertEqual(build_fc_sim.check_out_dir(checkout, Path(root, 'sim'))[1], Path(root, 'sim').resolve())
 
 
+
+class SimSigning(unittest.TestCase):
+    """The sim image is signed with the FC's throwaway simulator test key,
+    never built --no-sign (a no-sign bootloader runs any image) or with the
+    team key."""
+    SIM_LOG = ('LaunchCore signing: simulator build: throwaway test key in the build tree (never for a vehicle)\n'
+               'Simulator instrumentation: ON\n')
+
+    def test_the_build_never_asks_for_no_sign(self):
+        self.assertNotIn('--no-sign', build_fc_sim.BUILD_COMMAND)
+        self.assertEqual(build_fc_sim.BUILD_COMMAND, ['build.py', 'build', '--release'])
+
+    def test_the_log_must_show_the_simulator_key(self):
+        build_fc_sim.check_build_log(self.SIM_LOG)
+        for bad in (
+            'LaunchCore signing: no-sign bench build: the bootloader checks no signatures\n'
+            'Simulator instrumentation: ON\n',
+            'LaunchCore signing: flight build: signed with the team key file\nSimulator instrumentation: ON\n',
+            'Simulator instrumentation: ON\n',
+            self.SIM_LOG.replace(': ON', ': OFF'),
+            self.SIM_LOG + 'LaunchCore signing: flight build: signed with the team key file\n',
+        ):
+            with self.subTest(log=bad), self.assertRaises(SystemExit):
+                build_fc_sim.check_build_log(bad)
+
+    def test_an_fc_tree_without_the_test_key_is_refused(self):
+        with tempfile.TemporaryDirectory() as root:
+            cmake = Path(root, 'cmake')
+            with self.assertRaises(SystemExit):
+                build_fc_sim.check_test_key_support(root)
+            cmake.mkdir()
+            Path(cmake, 'launchcore_signing.py').write_text('def plan(): return "team"\n')
+            Path(cmake, 'launchcore_stm32.cmake').write_text('option(LAUNCHCORE_SIGNING "" ON)\n')
+            with self.assertRaises(SystemExit):
+                build_fc_sim.check_test_key_support(root)
+            Path(cmake, 'launchcore_signing.py').write_text(
+                'if env.get("SEDS_FIRMWARE_SIM_TEST") == "1": mode = "test"  # LAUNCHCORE_SIGNING_TEST_KEY\n')
+            with self.assertRaises(SystemExit):
+                build_fc_sim.check_test_key_support(root)
+            Path(cmake, 'launchcore_stm32.cmake').write_text('option(LAUNCHCORE_SIGNING_TEST_KEY "" OFF)\n')
+            build_fc_sim.check_test_key_support(root)
+
+
 if __name__ == '__main__':
     unittest.main()

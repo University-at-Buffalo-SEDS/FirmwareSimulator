@@ -390,7 +390,13 @@ the checkout: `scripts/build-fc-sim-image.py` exports the commit into a
 throwaway copy inside the evidence folder, applies the patch, writes
 `SIM_SELF_LAUNCH_MS` (the patch has no default) and builds with
 `SEDS_FIRMWARE_SIM_TEST=1`. Without that option (FC `CMakeLists.txt`, OFF by
-default) or without the launch time the patched source does not compile.
+default) or without the launch time the patched source does not compile. The
+build is never `--no-sign`: under `SEDS_FIRMWARE_SIM_TEST=1` the FC signs with
+its throwaway simulator key (`LAUNCHCORE_SIGNING_TEST_KEY`, made in the build
+tree), which only that image's bootloader trusts, so a sim factory image
+flashed by mistake neither runs team-signed firmware nor is run by a vehicle
+bootloader. The helper refuses FC trees without that key mode and fails unless
+the build log says the simulator key signed the image.
 
 ```sh
 scripts/test-fc-inflight-watchdog.py evidence/fc-wdg \
