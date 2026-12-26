@@ -380,18 +380,33 @@ alone on the deterministic flight profile and resets it with a watchdog cause
 between liftoff and apogee (default T+12 s, in coast). It passes only when the
 retained flight checkpoint survives the reset, the FC resumes the flight
 (`g_fc_watchdog_resumed` 1, rejected 0) without returning to Startup, Postinit,
-Armed or Launch, and the drogue fires exactly once. Build the FC with the
-sim-only `scripts/fixtures/fc-sim-inflight-launch.patch` (never committed to
-the FC): on a power-on boot it delivers Postinit and Launch like accepted
-network commands at `SIM_SELF_LAUNCH_MS` (default 30 s) and keeps the ground
-heartbeat fresh in place of the station.
+Armed or Launch, and the drogue fires exactly once. The FC image carries the
+sim-only `scripts/fixtures/fc-sim-inflight-launch.patch`: on a power-on boot it
+delivers Postinit and Launch like accepted network commands at
+`SIM_SELF_LAUNCH_MS` and keeps the ground heartbeat fresh in place of the
+station. That is a station-independent launch path, so such an image must never
+be flashed, and the patch is never applied to an FC checkout. Give the script
+the checkout: `scripts/build-fc-sim-image.py` exports the commit into a
+throwaway copy inside the evidence folder, applies the patch, writes
+`SIM_SELF_LAUNCH_MS` (the patch has no default) and builds with
+`SEDS_FIRMWARE_SIM_TEST=1`. Without that option (FC `CMakeLists.txt`, OFF by
+default) or without the launch time the patched source does not compile.
 
 ```sh
-patch -p1 -d FlightComputer26 < scripts/fixtures/fc-sim-inflight-launch.patch
-(cd FlightComputer26 && ./build.py build --release --image firmware --no-sign)
-scripts/test-fc-inflight-watchdog.py evidence/fc-wdg --flight FlightComputer26 \
-  --image "$SIM_IMAGE"
+scripts/test-fc-inflight-watchdog.py evidence/fc-wdg \
+  --fc-checkout ../FlightComputer26 --fc-ref dev --image "$SIM_IMAGE"
 ```
+
+`--flight DIR` reuses a copy the helper built (it holds
+`SIM-ONLY-DO-NOT-FLASH.txt`); any other tree is refused. `--reset-cause cold`
+is the negative control and must fail.
+
+The bay reboot starts the application directly and skips the FC bootloader, so
+the resume gap it measures (about 0.4 s) is shorter than on the board, where
+the bootloader runs first. Bench item: time the real watchdog-reset gap
+(`g_fc_watchdog_resume_gap_ms` after a forced IWDG reset in flight mode) against
+the 60 s limit. The modeled watchdog reset sets only IWDGRSTF in RCC_RSR, not
+the PINRSTF a real reset also shows; the FC does not read PINRSTF.
 
 `result.json` in the evidence directory lists every check, the FC state at
 each sample and the resume diagnostics.

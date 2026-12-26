@@ -3,7 +3,9 @@
 
 State-split contract, "Reset protocol" (2026-11-11). Same harness as
 test-fc-state-transport.py: the FC image must carry the sim-only
-scripts/fixtures/fc-sim-self-launch.patch hook, so it launches on its own and
+scripts/fixtures/fc-sim-self-launch.patch hook (FC trees that still have
+Core/Src/recovery.c; build it only with scripts/build-fc-sim-image.py --patch,
+which makes a throwaway SEDS_FIRMWARE_SIM_TEST=1 copy), so it launches on its own and
 flies the deterministic profile.
 
 Scenario:

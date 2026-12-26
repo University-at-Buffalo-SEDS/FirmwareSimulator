@@ -1,24 +1,29 @@
 --- a/Core/Src/control_thread.c
 +++ b/Core/Src/control_thread.c
-@@ -19,6 +19,9 @@
+@@ -19,6 +19,15 @@
  #endif
  #include "tx_thread.h"
  #include "thread_comm.h"
++/* LOCAL SIM-ONLY HOOK (FirmwareSimulator scripts/fixtures/fc-sim-inflight-launch.patch; never committed, never
++ * flashed): it launches the FC by itself after every power-on and masks ground-link loss. */
++#if !defined(SEDS_FIRMWARE_SIM_TEST) || !SEDS_FIRMWARE_SIM_TEST
++#error "fc-sim-inflight-launch.patch is simulator-only: build a throwaway copy with SEDS_FIRMWARE_SIM_TEST=1"
++#endif
++#include "fc_sim_launch_config.h" /* written by the FirmwareSimulator build helper: SIM_SELF_LAUNCH_MS */
 +#ifndef SIM_SELF_LAUNCH_MS
-+#define SIM_SELF_LAUNCH_MS 30000U
++#error "fc-sim-inflight-launch.patch needs SIM_SELF_LAUNCH_MS (ms after power-on to send Launch)"
 +#endif
  
  #define id "RE "
  
-@@ -1019,6 +1022,23 @@
+@@ -1019,6 +1028,23 @@
    for (;;)
    {
      thread_comm_msg_t msg;
-+    /* LOCAL SIM-ONLY HOOK (never committed): stand in for the station on a
-+     * single-board bay. Keep the ground heartbeat fresh (the RF link carries
-+     * it in flight too) and, on a power-on boot only, deliver Postinit and
-+     * then Launch exactly like accepted network commands. A watchdog boot
-+     * sends nothing: a resumed flight must carry on by itself. */
++#if SEDS_FIRMWARE_SIM_TEST
++    /* LOCAL SIM-ONLY HOOK: stand in for the station on a single-board bay. Keep the ground heartbeat fresh (the RF
++     * link carries it in flight too) and, on a power-on boot only, deliver Postinit and then Launch exactly like
++     * accepted network commands. A watchdog boot sends nothing: a resumed flight must carry on by itself. */
 +    timer_update(HeartbeatGND);
 +    {
 +      static unsigned sim_step;
@@ -31,6 +36,7 @@
 +          (void)thread_comm_send_network((uint32_t)sim_msg);
 +      }
 +    }
++#endif
      health_service();
      fc_monitor_bench_poll();
      /* Every command and control step runs under the estimator guard, so it

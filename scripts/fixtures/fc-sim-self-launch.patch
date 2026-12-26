@@ -1,19 +1,26 @@
---- a/Core/Src/recovery.c	2026-11-08 12:51:15.501746325 -0500
-+++ b/Core/Src/recovery.c	2026-11-08 12:51:15.510870722 -0500
-@@ -16,6 +16,9 @@
+--- a/Core/Src/recovery.c
++++ b/Core/Src/recovery.c
+@@ -16,6 +16,15 @@
  #include "av_bay_underglow.h"
  #endif
  #include "tx_thread.h"
++/* LOCAL SIM-ONLY HOOK (FirmwareSimulator scripts/fixtures/fc-sim-self-launch.patch; never committed, never
++ * flashed): it launches the FC by itself after every power-on. */
++#if !defined(SEDS_FIRMWARE_SIM_TEST) || !SEDS_FIRMWARE_SIM_TEST
++#error "fc-sim-self-launch.patch is simulator-only: build a throwaway copy with SEDS_FIRMWARE_SIM_TEST=1"
++#endif
++#include "fc_sim_launch_config.h" /* written by the FirmwareSimulator build helper: SIM_SELF_LAUNCH_MS */
 +#ifndef SIM_SELF_LAUNCH_MS
-+#define SIM_SELF_LAUNCH_MS 60000U
++#error "fc-sim-self-launch.patch needs SIM_SELF_LAUNCH_MS (ms after power-on to send Launch)"
 +#endif
  
  #define id "RE "
  
-@@ -875,6 +878,20 @@
+@@ -875,6 +884,22 @@
        tx_thread_sleep(1U); /* Let evaluator/telemetry acknowledge; never spin. */
        continue;
      }
++#if SEDS_FIRMWARE_SIM_TEST
 +    /* LOCAL SIM-ONLY HOOK (never committed): deliver Postinit then Launch
 +     * exactly like accepted network commands, for a targeted Launch sim. */
 +    {
@@ -28,6 +35,7 @@
 +        }
 +      }
 +    }
++#endif
      const uint32_t command_epoch = fc_recovery_epoch();
  
      recovery_update_stack_profile();

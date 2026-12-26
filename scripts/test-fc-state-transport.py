@@ -4,7 +4,10 @@
 The FC image must be built with scripts/fixtures/fc-sim-self-launch.patch, a
 sim-only hook that is never part of firmware: it queues Postinit at
 SIM_SELF_LAUNCH_MS-5 s and Launch at SIM_SELF_LAUNCH_MS like accepted network
-commands. The flight profile is anchored 0.5 s after that.
+commands. Build it only with scripts/build-fc-sim-image.py --patch
+scripts/fixtures/fc-sim-self-launch.patch (FC trees that still have
+Core/Src/recovery.c): a throwaway SEDS_FIRMWARE_SIM_TEST=1 copy, never a
+checkout or a flashable image. The flight profile is anchored 0.5 s after that.
 
 PASS requires the station to end on the FC's own Landed/Recovery report (not
 the comms-loss fallback) and to have raised both deployment notifications. The harness records, per FC state change, what the GS

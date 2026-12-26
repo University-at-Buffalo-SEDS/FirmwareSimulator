@@ -3,11 +3,14 @@
 
 Runs the real Flight Computer image alone in the bay on the deterministic
 flight profile (scripts/flight_profile.py, read by the Renode BMP390/BMI088
-models). The FC image must carry the sim-only
+models). The FC image carries the sim-only
 scripts/fixtures/fc-sim-inflight-launch.patch hook: on a power-on boot it
 delivers Postinit and then Launch like accepted network commands at
 SIM_SELF_LAUNCH_MS, and it keeps the ground heartbeat fresh in place of the
-station. A watchdog boot sends nothing.
+station. A watchdog boot sends nothing. Such an image must never be flashed:
+--fc-checkout builds it with scripts/build-fc-sim-image.py in a throwaway copy
+inside the evidence folder (SEDS_FIRMWARE_SIM_TEST=1); --flight reuses a tree
+that helper built, and refuses any other.
 
 Between liftoff and apogee (default T+12 s, in coast) the bay resets the FC
 with an IWDG cause (topology reboot `"cause": "watchdog"`): RCC keeps
@@ -29,8 +32,8 @@ PASS needs every check below:
     the deployment journal holds the drogue bit only and Parachute_Deployed
     is set.
 
-usage: test-fc-inflight-watchdog.py EVIDENCE --flight FC_ROOT --image IMAGE
-       [--launch-ms 30000] [--reset-t-plus-s 12] [--after-apogee-s 30]
+usage: test-fc-inflight-watchdog.py EVIDENCE (--fc-checkout FC_CHECKOUT [--fc-ref HEAD] | --flight SIM_FC_TREE)
+       --image IMAGE [--launch-ms 30000] [--reset-t-plus-s 12] [--after-apogee-s 30]
        [--reset-cause watchdog|cold]
 
 --reset-cause cold is the negative control: the same reset without the IWDG
@@ -167,9 +170,12 @@ def check(series, reset_index):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('evidence', type=Path)
-    ap.add_argument('--flight', type=Path, required=True, help='FC tree with build/Release and sim/board.json')
+    source = ap.add_mutually_exclusive_group(required=True)
+    source.add_argument('--fc-checkout', type=Path, help='FC git checkout: a sim-only copy is built from it')
+    source.add_argument('--flight', type=Path, help='an FC tree scripts/build-fc-sim-image.py built')
+    ap.add_argument('--fc-ref', default='HEAD')
     ap.add_argument('--image', required=True)
-    ap.add_argument('--launch-ms', type=int, default=30000, help='the image\'s SIM_SELF_LAUNCH_MS')
+    ap.add_argument('--launch-ms', type=int, default=30000, help='SIM_SELF_LAUNCH_MS of the sim-only image')
     ap.add_argument('--reset-t-plus-s', type=int, default=12)
     ap.add_argument('--after-apogee-s', type=int, default=30)
     ap.add_argument('--simulator-root', type=Path)
@@ -194,7 +200,17 @@ def main():
         raise SystemExit('the run would reach the main deployment altitude')
     sample_count = (t0_ms + apogee_ms + args.after_apogee_s * 1000) // 1000
     after_sample = (t0_ms + args.reset_t_plus_s * 1000) // 1000
-    root = args.flight.resolve()
+    if args.fc_checkout:
+        root = out / 'fc-sim-build'
+        subprocess.run([sys.executable, str(HERE / 'build-fc-sim-image.py'), str(args.fc_checkout), str(root),
+                        '--ref', args.fc_ref, '--self-launch-ms', str(args.launch_ms)], check=True)
+    else:
+        root = args.flight.resolve()
+        marker = root / 'SIM-ONLY-DO-NOT-FLASH.txt'
+        if not marker.exists():
+            raise SystemExit(f'{root} was not built by scripts/build-fc-sim-image.py; use --fc-checkout')
+        if f'SIM_SELF_LAUNCH_MS {args.launch_ms})' not in marker.read_text():
+            raise SystemExit(f'{root} was not built with SIM_SELF_LAUNCH_MS {args.launch_ms}: {marker.read_text()}')
     (config / 'flight.json').write_text(json.dumps(flight_layout(root), indent=1))
     topology = {
         'name': 'fc-inflight-watchdog', 'quantum_seconds': 0.0001, 'virtual_time_ms': sample_count * 1000,
