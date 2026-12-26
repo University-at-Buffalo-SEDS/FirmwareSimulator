@@ -41,9 +41,10 @@ FC_PROBES = [('network_flight_commands_received', 'g_network_flight_commands_rec
              ('store_controls_ready', 'controls_ready'),
              ('recovery_floor_state', 'floor_state')]
 # controls_ready (bool) and floor_state (uint8_t) are one-byte statics. Memory
-# probes read a 32-bit word, so the other bytes belong to neighbouring
-# variables (bench: controls_ready word 0x01020101). Bay assertions compare the
-# whole word; these two are checked here on the low byte of each sample.
+# probes now read them at their ELF symbol size (one byte); older simulators
+# read a 32-bit word whose other bytes belong to neighbouring variables (bench:
+# controls_ready word 0x01020101), so they are still checked here on the low
+# byte of each sample.
 BYTE_PROBES = ('store_controls_ready', 'recovery_floor_state')
 
 

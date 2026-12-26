@@ -390,6 +390,90 @@ fn fits(base: u64, size: u64, region_base: u64, region_size: u64) -> bool {
     }
 }
 
+/// Recorded for a name that has symbols of different sizes.
+pub const AMBIGUOUS_SYMBOL_SIZE: u32 = u32::MAX;
+
+/// Sizes of the named data and object symbols in a 32-bit ELF symbol table.
+/// Memory probes use them to read a static at its own width.
+pub fn symbol_sizes(path: &Path) -> Result<std::collections::HashMap<String, u32>> {
+    let bytes = fs::read(path).with_context(|| format!("reading ELF {}", path.display()))?;
+    symbol_sizes_from(&bytes)
+}
+
+fn symbol_sizes_from(bytes: &[u8]) -> Result<std::collections::HashMap<String, u32>> {
+    const SHT_SYMTAB: u32 = 2;
+    const SECTION_HEADER_SIZE: usize = 40;
+    const SYMBOL_SIZE: usize = 16;
+    ensure!(
+        bytes.len() >= ELF32_HEADER_SIZE && &bytes[0..4] == b"\x7fELF" && bytes[4] == 1,
+        "not a 32-bit ELF"
+    );
+    let shoff = u32_at(bytes, 32)? as usize;
+    let shentsize = u16_at(bytes, 46)? as usize;
+    let shnum = u16_at(bytes, 48)? as usize;
+    let mut sizes = std::collections::HashMap::new();
+    if shoff == 0 || shnum == 0 {
+        return Ok(sizes);
+    }
+    ensure!(
+        shentsize >= SECTION_HEADER_SIZE,
+        "ELF section header is too small"
+    );
+    let section = |index: usize| -> Result<usize> {
+        index
+            .checked_mul(shentsize)
+            .and_then(|n| n.checked_add(shoff))
+            .filter(|n| {
+                n.checked_add(SECTION_HEADER_SIZE)
+                    .is_some_and(|end| end <= bytes.len())
+            })
+            .context("ELF section header is truncated")
+    };
+    for index in 0..shnum {
+        let header = section(index)?;
+        if u32_at(bytes, header + 4)? != SHT_SYMTAB {
+            continue;
+        }
+        let offset = u32_at(bytes, header + 16)? as usize;
+        let size = u32_at(bytes, header + 20)? as usize;
+        let strings = section(u32_at(bytes, header + 24)? as usize)?;
+        let string_offset = u32_at(bytes, strings + 16)? as usize;
+        let string_size = u32_at(bytes, strings + 20)? as usize;
+        let names = string_offset
+            .checked_add(string_size)
+            .and_then(|end| bytes.get(string_offset..end))
+            .context("ELF string table is truncated")?;
+        let table = offset
+            .checked_add(size)
+            .and_then(|end| bytes.get(offset..end))
+            .context("ELF symbol table is truncated")?;
+        for symbol in table.as_chunks::<SYMBOL_SIZE>().0 {
+            let name = u32_at(symbol, 0)? as usize;
+            let Some(rest) = names.get(name..) else {
+                continue;
+            };
+            let name = &rest[..rest.iter().position(|b| *b == 0).unwrap_or(rest.len())];
+            if name.is_empty() {
+                continue;
+            }
+            let Ok(name) = std::str::from_utf8(name) else {
+                continue;
+            };
+            // Same-named statics of different sizes have no single width.
+            let size = u32_at(symbol, 8)?;
+            sizes
+                .entry(name.to_string())
+                .and_modify(|known| {
+                    if *known != size {
+                        *known = AMBIGUOUS_SYMBOL_SIZE;
+                    }
+                })
+                .or_insert(size);
+        }
+    }
+    Ok(sizes)
+}
+
 fn u16_at(bytes: &[u8], offset: usize) -> Result<u16> {
     let end = offset.checked_add(2).context("ELF field offset overflow")?;
     let value = bytes.get(offset..end).context("truncated ELF field")?;
@@ -402,9 +486,52 @@ fn u32_at(bytes: &[u8], offset: usize) -> Result<u32> {
     Ok(u32::from_le_bytes([value[0], value[1], value[2], value[3]]))
 }
 
+/// A minimal 32-bit ELF holding only a symbol table, for probe tests.
+#[cfg(test)]
+pub(crate) fn test_elf_with_symbols(symbols: &[(&str, u32, u32)]) -> Vec<u8> {
+    let mut strings = vec![0u8];
+    let mut table = vec![0u8; 16];
+    for (name, value, size) in symbols {
+        let name_offset = strings.len() as u32;
+        strings.extend_from_slice(name.as_bytes());
+        strings.push(0);
+        table.extend_from_slice(&name_offset.to_le_bytes());
+        table.extend_from_slice(&value.to_le_bytes());
+        table.extend_from_slice(&size.to_le_bytes());
+        table.extend_from_slice(&[0x11, 0, 1, 0]); // global object, section 1
+    }
+    let table_offset = ELF32_HEADER_SIZE;
+    let strings_offset = table_offset + table.len();
+    let headers_offset = strings_offset + strings.len();
+    let mut elf = vec![0u8; ELF32_HEADER_SIZE];
+    elf[0..4].copy_from_slice(b"\x7fELF");
+    elf[4] = 1;
+    elf[5] = 1;
+    elf[32..36].copy_from_slice(&(headers_offset as u32).to_le_bytes());
+    elf[46..48].copy_from_slice(&40u16.to_le_bytes());
+    elf[48..50].copy_from_slice(&3u16.to_le_bytes());
+    elf.extend_from_slice(&table);
+    elf.extend_from_slice(&strings);
+    let mut header = |kind: u32, offset: usize, size: usize, link: u32| {
+        let mut h = [0u8; 40];
+        h[4..8].copy_from_slice(&kind.to_le_bytes());
+        h[16..20].copy_from_slice(&(offset as u32).to_le_bytes());
+        h[20..24].copy_from_slice(&(size as u32).to_le_bytes());
+        h[24..28].copy_from_slice(&link.to_le_bytes());
+        elf.extend_from_slice(&h);
+    };
+    header(0, 0, 0, 0);
+    header(2, table_offset, table.len(), 2);
+    header(3, strings_offset, strings.len(), 0);
+    elf
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{flash_image, reset_vector, validate_elf, validated_factory_image};
+    use super::{
+        flash_image, reset_vector, symbol_sizes_from, test_elf_with_symbols, validate_elf,
+        validated_factory_image, AMBIGUOUS_SYMBOL_SIZE,
+    };
     use crate::layout::{MemoryLayout, MemoryRegion};
     use std::{fs, path::Path};
 
@@ -678,5 +805,20 @@ mod tests {
         let blank = super::dfu_factory_flash(&factory, None, &memory, "t").unwrap();
         assert!(blank[0x900..].iter().all(|&b| b == 0xff));
         assert!(super::dfu_factory_flash(&factory, Some(&retained[..16]), &memory, "t").is_err());
+    }
+
+    #[test]
+    fn symbol_sizes_come_from_the_symbol_table() {
+        let elf = test_elf_with_symbols(&[
+            ("floor_state", 0x2000_0013, 1),
+            ("g_counter", 0x2000_0014, 4),
+            ("dup", 0x2000_0020, 1),
+            ("dup", 0x2000_0030, 2),
+        ]);
+        let sizes = symbol_sizes_from(&elf).unwrap();
+        assert_eq!(sizes["floor_state"], 1);
+        assert_eq!(sizes["g_counter"], 4);
+        assert_eq!(sizes["dup"], AMBIGUOUS_SYMBOL_SIZE);
+        assert!(symbol_sizes_from(&elf[..40]).is_err());
     }
 }

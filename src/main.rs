@@ -55,6 +55,7 @@ mod tests {
             max_end_drop: None,
             minimum_interval_gain: None,
             ignore_leading_zeroes: false,
+            width: None,
         }
     }
 

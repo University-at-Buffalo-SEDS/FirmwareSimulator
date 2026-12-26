@@ -97,6 +97,7 @@ pub fn add_unacknowledged_can_probes(layout: &mut BoardLayout) -> Result<()> {
                     max_end_drop: None,
                     minimum_interval_gain: None,
                     ignore_leading_zeroes: false,
+                    width: None,
                 });
         }
     }
@@ -169,6 +170,9 @@ pub fn run(layout: &BoardLayout, root: &Path) -> Result<ExecutionReport> {
         .transpose()
         .context("reading OTA transport artifact")?;
     ensure!(elf.is_file(), "firmware ELF is missing: {}", elf.display());
+    let mut sized_layout = layout.clone();
+    crate::layout::resolve_probe_widths(&mut sized_layout.execution.memory_probes, &elf)?;
+    let layout = &sized_layout;
     ensure!(
         bootloader_elf.is_file(),
         "bootloader ELF is missing: {}",
@@ -255,6 +259,11 @@ pub fn run(layout: &BoardLayout, root: &Path) -> Result<ExecutionReport> {
             "memory probe offset must be word aligned"
         );
         crate::layout::probe_address(&probe.symbol, probe.address, probe.byte_offset)?;
+        ensure!(
+            probe.width.is_none_or(|width| matches!(width, 1 | 2 | 4)),
+            "memory probe {} width must be 1, 2 or 4",
+            probe.name
+        );
     }
     let renode = find_renode()?;
     let scratch = tempfile::tempdir().context("creating Renode scratch directory")?;
@@ -1047,8 +1056,10 @@ fn framed_probe_command(probe: &crate::layout::MemoryProbe, sample: usize) -> St
         ),
     };
     let print = format!(
-        "print('SEDS_PROBE|{}|{}|0x%08x|END' % {bus}.ReadDoubleWord({address}))",
-        probe.name, sample
+        "print('SEDS_PROBE|{}|{}|0x%08x|END' % {bus}.{}({address}))",
+        probe.name,
+        sample,
+        probe.bus_read()
     );
     format!(
         "python {}\n",
@@ -2193,6 +2204,84 @@ mod tests {
         );
     }
 
+    /// Value a rendered probe command reads from `memory` (based at `base`),
+    /// honouring the bus read width the command uses.
+    fn probe_read_value(command: &str, address: u32, base: u32, memory: &[u8]) -> u32 {
+        let width = if command.contains(".ReadByte(") {
+            1
+        } else if command.contains(".ReadWord(") {
+            2
+        } else {
+            assert!(command.contains(".ReadDoubleWord("), "{command}");
+            4
+        };
+        let start = (address - base) as usize;
+        let mut value = [0u8; 4];
+        value[..width].copy_from_slice(&memory[start..start + width]);
+        u32::from_le_bytes(value)
+    }
+
+    #[test]
+    fn odd_address_byte_probe_reads_only_its_own_byte() {
+        // Synthetic layout: floor_state is a uint8_t at an odd address, packed
+        // between neighbours whose bytes are nonzero.
+        let base = 0x2000_0010;
+        let memory = [
+            0xaa, 0xbb, 0xcc, 0x03, 0x01, 0x02, 0x01, 0xee, 0x34, 0x12, 0x56, 0x78,
+        ];
+        let scratch = tempfile::tempdir().unwrap();
+        let elf = scratch.path().join("firmware.elf");
+        std::fs::write(
+            &elf,
+            crate::elf::test_elf_with_symbols(&[
+                ("g_word", base, 4),
+                ("floor_state", base + 3, 1),
+                ("controls_ready", base + 4, 1),
+                ("g_half", base + 8, 2),
+            ]),
+        )
+        .unwrap();
+        let mut probes: Vec<_> = [
+            ("word", "g_word"),
+            ("floor", "floor_state"),
+            ("ready", "controls_ready"),
+            ("half", "g_half"),
+        ]
+        .into_iter()
+        .map(|(name, symbol)| MemoryProbe {
+            symbol: symbol.into(),
+            maximum: Some(3),
+            ..framed_probe(name)
+        })
+        .collect();
+        crate::layout::resolve_probe_widths(&mut probes, &elf).unwrap();
+        let addresses = [base, base + 3, base + 4, base + 8];
+        let values: Vec<_> = probes
+            .iter()
+            .zip(addresses)
+            .map(|(probe, address)| {
+                probe_read_value(
+                    &super::framed_probe_command(probe, 0),
+                    address,
+                    base,
+                    &memory,
+                )
+            })
+            .collect();
+        assert_eq!(values, [0x03cc_bbaa, 0x03, 0x01, 0x1234]);
+
+        // An explicit width wins; an illegal one is refused.
+        let mut explicit = vec![MemoryProbe {
+            symbol: "floor_state".into(),
+            width: Some(4),
+            ..framed_probe("floor")
+        }];
+        crate::layout::resolve_probe_widths(&mut explicit, &elf).unwrap();
+        assert!(super::framed_probe_command(&explicit[0], 0).contains(".ReadDoubleWord("));
+        explicit[0].width = Some(3);
+        assert!(crate::layout::resolve_probe_widths(&mut explicit, &elf).is_err());
+    }
+
     fn framed_probe(name: &str) -> MemoryProbe {
         MemoryProbe {
             name: name.into(),
@@ -2204,6 +2293,7 @@ mod tests {
             max_end_drop: None,
             minimum_interval_gain: None,
             ignore_leading_zeroes: false,
+            width: None,
         }
     }
 
@@ -2294,6 +2384,7 @@ mod tests {
             max_end_drop: None,
             minimum_interval_gain: None,
             ignore_leading_zeroes: false,
+            width: None,
         });
         let report = parse_memory_profile(
             &board,
@@ -2360,6 +2451,7 @@ mod tests {
             max_end_drop: None,
             minimum_interval_gain: None,
             ignore_leading_zeroes: false,
+            width: None,
         });
         let report = parse_memory_profile(
             &board,
@@ -2382,6 +2474,7 @@ mod tests {
             max_end_drop: None,
             minimum_interval_gain: None,
             ignore_leading_zeroes: false,
+            width: None,
         });
         let report = parse_memory_profile(
             &board,

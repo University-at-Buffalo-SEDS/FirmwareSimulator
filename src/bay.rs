@@ -1771,7 +1771,7 @@ fn prepare(topology_path: &Path, board_only: bool) -> Result<PreparedBay> {
     }
     for node in &topology.nodes {
         let layout_path = base.join(&node.layout);
-        let layout = BoardLayout::load(&layout_path)?;
+        let mut layout = BoardLayout::load(&layout_path)?;
         let root = base.join(&node.firmware_root);
         let elf = root.join(&layout.artifacts.elf);
         ensure!(
@@ -1780,6 +1780,8 @@ fn prepare(topology_path: &Path, board_only: bool) -> Result<PreparedBay> {
             node.name,
             elf.display()
         );
+        crate::layout::resolve_probe_widths(&mut layout.execution.memory_probes, &elf)
+            .with_context(|| format!("node {} memory probes", node.name))?;
         Architecture::for_kind(layout.architecture)
             .validate_mcu(layout.resolve_mcu_descriptor()?, &layout.memory)?;
         crate::elf::validate_elf(
@@ -2073,7 +2075,7 @@ pub fn run(topology_path: &Path) -> Result<BayReport> {
                 script += &render_checkpoint_registers(node_name, sample);
             }
             for probe in &layout.execution.memory_probes {
-                script += &render_probe_capture(
+                script += &render_sized_probe_capture(
                     &probe_path,
                     node_name,
                     &probe.name,
@@ -2081,6 +2083,7 @@ pub fn run(topology_path: &Path) -> Result<BayReport> {
                     &probe.symbol,
                     probe.byte_offset,
                     probe.address,
+                    probe.bus_read(),
                 )?;
             }
         }
@@ -3403,6 +3406,7 @@ fn can_fifo_model_probes(layout: &BoardLayout) -> Vec<crate::layout::MemoryProbe
             max_end_drop: None,
             minimum_interval_gain: None,
             ignore_leading_zeroes: false,
+            width: None,
         })
         .collect()
 }
@@ -3424,6 +3428,7 @@ fn render_can_fifo_probe_capture(
     Ok(format!("python {}\n", serde_json::to_string(&python)?))
 }
 
+#[cfg(test)]
 fn render_probe_capture(
     path: &Path,
     node: &str,
@@ -3433,6 +3438,29 @@ fn render_probe_capture(
     byte_offset: u32,
     address: Option<u64>,
 ) -> Result<String> {
+    render_sized_probe_capture(
+        path,
+        node,
+        probe,
+        sample,
+        symbol,
+        byte_offset,
+        address,
+        "ReadDoubleWord",
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_sized_probe_capture(
+    path: &Path,
+    node: &str,
+    probe: &str,
+    sample: usize,
+    symbol: &str,
+    byte_offset: u32,
+    address: Option<u64>,
+    bus_read: &str,
+) -> Result<String> {
     ensure!(
         byte_offset.is_multiple_of(4),
         "memory probe offset must be word aligned"
@@ -3440,7 +3468,7 @@ fn render_probe_capture(
     let expression = crate::layout::probe_address(symbol, address, byte_offset)?;
     let marker = format!("SEDS_BAY_PROBE {} {probe} {sample}", safe(node));
     let python = format!(
-        "with open({}, 'a') as f: f.write({} + chr(10) + ('0x%08x' % monitor.Machine.SystemBus.ReadDoubleWord({})) + chr(10))",
+        "with open({}, 'a') as f: f.write({} + chr(10) + ('0x%08x' % monitor.Machine.SystemBus.{bus_read}({})) + chr(10))",
         serde_json::to_string(&path.to_string_lossy())?,
         serde_json::to_string(&marker)?,
         expression,
@@ -3887,6 +3915,37 @@ mod pico_fi_tests {
         assert!(command.contains("LifetimeReceivedOverflowFrames"));
         assert!(!command.contains("WriteDoubleWord"));
         assert!(!command.contains("print("));
+    }
+
+    #[test]
+    fn bay_probe_capture_reads_a_byte_static_at_its_own_width() {
+        let mut probes = vec![crate::layout::MemoryProbe {
+            name: "recovery_floor_state".into(),
+            symbol: "floor_state".into(),
+            address: None,
+            byte_offset: 0,
+            minimum: None,
+            maximum: Some(3),
+            max_end_drop: None,
+            minimum_interval_gain: None,
+            ignore_leading_zeroes: false,
+            width: None,
+        }];
+        let sizes = std::collections::HashMap::from([("floor_state".to_string(), 1)]);
+        crate::layout::resolve_probe_widths_from(&mut probes, &sizes).unwrap();
+        let command = super::render_sized_probe_capture(
+            Path::new("/tmp/probes.txt"),
+            "flight",
+            &probes[0].name,
+            0,
+            &probes[0].symbol,
+            0,
+            None,
+            probes[0].bus_read(),
+        )
+        .unwrap();
+        assert!(command.contains("SystemBus.ReadByte(monitor.Machine.SystemBus.GetSymbolAddress("));
+        assert!(!command.contains("ReadDoubleWord"));
     }
 
     #[test]

@@ -355,6 +355,69 @@ pub struct MemoryProbe {
     /// first real sample. If it never initializes, qualification still fails.
     #[serde(default)]
     pub ignore_leading_zeroes: bool,
+    /// Bytes read at the probe address: 1, 2 or 4. Left out, a symbol probe
+    /// reads the symbol's own size from the ELF (a one-byte static reads one
+    /// byte, not its neighbours); register and larger probes read a word.
+    #[serde(default)]
+    pub width: Option<u32>,
+}
+
+impl MemoryProbe {
+    /// Renode system-bus read for this probe's width.
+    pub fn bus_read(&self) -> &'static str {
+        match self.width {
+            Some(1) => "ReadByte",
+            Some(2) => "ReadWord",
+            _ => "ReadDoubleWord",
+        }
+    }
+}
+
+/// Fill in each symbol probe's read width from the firmware ELF symbol sizes,
+/// so a byte or halfword static is read at its exact address and width.
+pub fn resolve_probe_widths(probes: &mut [MemoryProbe], elf: &Path) -> Result<()> {
+    if probes
+        .iter()
+        .all(|probe| probe.width.is_some() || probe.symbol.is_empty())
+    {
+        return resolve_probe_widths_from(probes, &std::collections::HashMap::new());
+    }
+    let sizes = crate::elf::symbol_sizes(elf)?;
+    resolve_probe_widths_from(probes, &sizes)
+}
+
+pub(crate) fn resolve_probe_widths_from(
+    probes: &mut [MemoryProbe],
+    sizes: &std::collections::HashMap<String, u32>,
+) -> Result<()> {
+    for probe in probes {
+        if let Some(width) = probe.width {
+            anyhow::ensure!(
+                matches!(width, 1 | 2 | 4),
+                "memory probe {} width must be 1, 2 or 4",
+                probe.name
+            );
+            continue;
+        }
+        if probe.symbol.is_empty() {
+            continue;
+        }
+        let Some(&size) = sizes.get(&probe.symbol) else {
+            continue;
+        };
+        anyhow::ensure!(
+            size != crate::elf::AMBIGUOUS_SYMBOL_SIZE,
+            "memory probe {}: symbol {} has several sizes; set width",
+            probe.name,
+            probe.symbol
+        );
+        probe.width = match size.checked_sub(probe.byte_offset) {
+            Some(1) => Some(1),
+            Some(2) => Some(2),
+            _ => None,
+        };
+    }
+    Ok(())
 }
 
 pub fn probe_address(symbol: &str, address: Option<u64>, offset: u32) -> Result<String> {
@@ -612,6 +675,7 @@ mod tests {
             max_end_drop: None,
             minimum_interval_gain: None,
             ignore_leading_zeroes: false,
+            width: None,
         });
         assert!(execution.satisfies_stack_probe_requirement());
         execution.memory_probes[0].minimum = Some(0);
