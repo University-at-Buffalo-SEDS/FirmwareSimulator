@@ -1302,15 +1302,23 @@ def vent_probe_samples(sim):
     return sorted(out)
 
 
+def vent_due_s(launch_s, cut_s):
+    """When the VB vents after a link cut with no Landed (VB post_launch_vent_rule.h): 4 minutes after Launch,
+    at least 150 s after the countdown start (the last heartbeat, at the cut), never within Launch + 60 s."""
+    return max(launch_s + 240, cut_s + 150, launch_s + 60)
+
+
 def sc_vent_countdown(sim):
-    """Post-Launch link-loss auto-vent on the Valve Board (VB vent_countdown.h). Test fire, umbilical boards.
-    The station reaches Armed and Launches; the umbilical (GB CAN, the only GS path to the VB here) is cut at
-    --sched gbc0 and restored at gbc1 (virtual seconds). If the cut lasts past the 150 s countdown the VB must
-    close Pilot and open Vent and Dump about 150 s after its last GS heartbeat (detected 5 s in), never within
-    Launch + 60 s, then report "auto-vented" once the link is back; a shorter cut cancels it (no vent ever).
-    The launch continuity input is a static pin in the simulator (board.json pins), so only link loss is driven
-    here; continuity is covered by the VB host tests."""
-    a = sim.a; S = a.sched; c0, c1 = S['gbc0'], S['gbc1']; expect_vent = c1 - c0 > 150 + 10
+    """Post-Launch link-loss auto-vent on the Valve Board (VB vent_countdown.h, post_launch_vent_rule.h).
+    Test fire, umbilical boards. The station reaches Armed and Launches; the umbilical (GB CAN, the only GS path
+    to the VB here) is cut at --sched gbc0 and restored at gbc1 (virtual seconds). The VB counts down from its
+    last GS heartbeat (detected 5 s in) and vents at vent_due_s: 4 minutes after Launch and at least 150 s after
+    the cut, never within Launch + 60 s. If the cut lasts past that the VB must close Pilot and open Vent and
+    Dump then and report "auto-vented" once the link is back; a shorter cut cancels it (no vent ever). No
+    Landed reaches the VB during the cut (the link is down) and a Landed told before it is ignored, so the
+    5 s-after-Landed vent never applies here; it is covered by the VB host tests, as is continuity (a static
+    pin in the simulator, board.json pins)."""
+    a = sim.a; S = a.sched; c0, c1 = S['gbc0'], S['gbc1']
     boards = present_boards(sim)
     snap = sim.wait_ready(boards, timeout_ms=a.ready_timeout_ms)
     sim.check('startup: umbilical boards healthy', snap is not None, rows={b: (sim.rows().get(b) or {}).get('readback_status') for b in boards})
@@ -1326,26 +1334,30 @@ def sc_vent_countdown(sim):
         if 'etract' in json.dumps(body) or 'etract' in lock_reason(sim)[1]:
             sim.command('RetractPlumbing'); sim.wait_v(8000)
     sim.check('Launch accepted at least 25 s before the umbilical cut', launched, launch_v_ms=v_launch, cut_v_s=c0)
+    due = vent_due_s(v_launch / 1000.0, c0) if launched else c0 + 150
+    expect_vent = c1 > due + 10
+    sim.result['vent_due_v_s'] = due
     wait_until_v(sim, (c0 - 2) * 1000, 'just before the umbilical cut')
     pre = vent_probe_samples(sim)
     sim.check('no countdown while the link is up after Launch', bool(pre) and all(w & 3 == 0 for _, w in pre),
               last=pre[-3:], samples=len(pre))
-    # Past the deadline a cut that never ended would have had (cut + 150 s), and 30 s past the link's return.
-    wait_until_v(sim, max(c1 + 30, c0 + 175) * 1000, 'link back plus 30 s, past the would-be vent')
+    # Past the deadline a cut that never ended would have had, and 30 s past the link's return.
+    wait_until_v(sim, int(max(c1 + 30, due + 25) * 1000), 'link back plus 30 s, past the would-be vent')
     samples = vent_probe_samples(sim)
     counting = [(v, w) for v, w in samples if w & 3 == 1]
     vented = [(v, w) for v, w in samples if w & 3 == 2]
     first_count = counting[0][0] if counting else None
     sim.result['vent_probe'] = [(v, w & 3, (w >> 2) & 3, w >> 8) for v, w in samples if c0 - 2 <= v]
-    sim.check('countdown starts about 5 s after the cut (link lost trigger, ~145 s left)',
+    sim.check('countdown starts about 5 s after the cut (link lost trigger, time left to vent_due_s)',
               bool(counting) and c0 + 3 <= first_count <= c0 + 8 and (counting[0][1] >> 2) & 3 == 1
-              and 140 <= (counting[0][1] >> 8) <= 148, first_counting=counting[:2])
+              and abs((counting[0][1] >> 8) - (due - first_count)) <= 4, first_counting=counting[:2], due_v_s=due)
     events = [e for e in sim.ws.events if e['ty'] in ('Warning', 'Notification', 'Error') and 'auto-vent' in json.dumps(e.get('data'))]
     sim.result['vent_events'] = events[-20:]
     if expect_vent:
         v_vent = vented[0][0] if vented else None
-        sim.check('VB vents about 150 s after the cut', v_vent is not None and c0 + 147 <= v_vent <= c0 + 153,
-                  vent_v_s=v_vent, cut_v_s=c0, last_counting=counting[-2:])
+        sim.check('VB vents at vent_due_s (Launch + 4 min, at least cut + 150 s)',
+                  v_vent is not None and due - 3 <= v_vent <= due + 3,
+                  vent_v_s=v_vent, due_v_s=due, cut_v_s=c0, last_counting=counting[-2:])
         sim.check('vent never within Launch + 60 s', v_vent is not None and v_launch is not None and v_vent * 1000 >= v_launch + 60000,
                   vent_v_s=v_vent, launch_v_ms=v_launch)
         sim.check('VB stays vented after the link returns', bool(samples) and samples[-1][1] & 3 == 2, last=samples[-3:])
