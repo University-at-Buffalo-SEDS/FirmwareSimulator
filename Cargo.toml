@@ -4,6 +4,12 @@ version = "0.4.20"
 edition = "2021"
 license = "MIT"
 
+[features]
+# GroundStation26's made-up motor (src/bay/hybrid/synthetic/, vendored with hybrid_motor.rs). The plant flies it
+# whenever no motor data files are offered, so every build has it (src/lib.rs refuses a build without it).
+default = ["synthetic-motor-data"]
+synthetic-motor-data = []
+
 [dependencies]
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }

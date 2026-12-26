@@ -370,27 +370,31 @@ starts the bay itself and connects to it like hardware (GroundStation26 `docs/fi
 * Flight: the launcher (vehicle.json `launch`: rail length, tilt, azimuth, and the Coulomb friction coefficient on the load across the rail: the weight's cross-rail part plus the cross-flow normal force, as GroundStation26's apogee planner), then the apogee planner's
   pitch/yaw dynamics (CNa, static margin, pitch inertia, damping ratio from vehicle.json): the vehicle weathercocks
   into the wind off the rail; `status.json` `flight` carries `rail_exit_m_s`, `pitch_deg` and `heading_deg`.
-* Motor: GroundStation26's hybrid motor model, the one the apogee planner flies (`src/bay/hybrid_motor.rs` and
-  `src/bay/model/`, byte-identical copies of GS `backend/src/apogee_planner/hybrid.rs` and `model/`; reference
-  `tools/flight_profile/hybrid_motor.py`, spec `docs/hybrid-motor-model.md`). At ignition it takes the run tank's
-  N2O, N2 and temperature and, sub-stepped at 5 ms, drains the tank until burnout: thrust into the stand load path,
-  chamber pressure above ambient on the DAQ chamber PT, tank pressure on the VB tank PT; `status.json` `motor` carries
-  O/F, fuel flow and liner exposure. It burns vehicle.json `motor.hybrid_grain` (gs_bay.py passes it) or the spec's
+* Motor: GroundStation26's hybrid motor model, the one the apogee planner flies (`src/bay/hybrid_motor.rs`, its tests
+  `src/bay/hybrid/tests.rs` and GS's made-up test motor `src/bay/hybrid/synthetic/`: byte-identical copies of GS
+  `shared/flight_predictor/src/hybrid.rs` and `hybrid/`; reference `tools/flight_profile/hybrid_motor.py`, spec
+  `docs/hybrid-motor-model.md`). Its data files (`hybrid_motor.json`, `sweet_v6_cea.json`, `sweet_v6_grain.json`,
+  and `hybrid_vectors.json` for the tests) are private and in no repository or image: the plant reads them at the
+  first ignition from `$SEDS_MOTOR_DATA_DIR`, else `data/motor_data` under the working directory (GS
+  `docs/motor-data.md`; `gs_bay.py` passes its environment through, and GS's FlightSim sets the variable). Each
+  build accepts one version of each file, by the SHA-256 in `DATA_FILES`. When no data is offered
+  (`SEDS_MOTOR_DATA_DIR` unset and none of the three burn files in `data/motor_data`), the plant still flies the
+  hybrid model, on GS's made-up motor (no real motor's value, no CEA run): `status.json` `motor.model` stays
+  `"hybrid"`, `motor.data` is `"synthetic"` (`"real"` on the data files) and the ignition event says so. Data that is
+  offered and does not load (missing file, another version) stops the bay at its start with the reason; it never
+  falls back. At ignition the hybrid model takes the run tank's N2O, N2 and
+  temperature and, sub-stepped at 5 ms, drains the tank until burnout: thrust into the stand load path, chamber
+  pressure above ambient on the DAQ chamber PT, tank pressure on the VB tank PT; `status.json` `motor` carries O/F,
+  fuel flow and liner exposure. It burns vehicle.json `motor.hybrid_grain` (gs_bay.py passes it) or the spec's
   flight grain. Plant `"motor": {"model": "isp"}` selects the earlier delivered-Isp blowdown. Plant
   `"motor": {"recorded_thrust": true}` makes the thrust (the stand's load cells, or the flight) follow the 2026-11-16
   static fire's recorded curve (`src/bay/model/testfire_20261116.csv`, 9.19 kN s) from ignition, while the model
   still drives the tank and chamber; GroundStation26's thrust-source ground test uses it. After copying a new
-  model from GS, `cargo test hybrid_motor` checks the vectors and that the copies match (`GS_REPO`, else
-  `../GroundStation26`).
-* Motor data: the team's motor files (`src/bay/model/hybrid_motor.json`, `sweet_v6_cea.json`, `sweet_v6_grain.json`,
-  `hybrid_vectors.json`) are kept out of git by the committed `.gitignore` and out of every image by `.dockerignore`,
-  so `git add -A` cannot publish them. With all four present `build.rs` builds with them; without them (a clean
-  clone, CI, any image) it uses the committed SYNTHETIC placeholders in
-  `src/bay/model/synthetic/` (`scripts/synthetic-motor-data.py`: invented round numbers, not the team's motor) and
-  prints a Cargo warning. Only some of the four present stops the build. `status.json` `motor.data` says `"real"` or
-  `"synthetic"`; flights and burns on synthetic data are not predictions. The vector, 2026-11-16 fire and GS data-copy
-  tests run only with the real data; the GS code-copy check of `hybrid_motor.rs` (its data-source lines and tests
-  left out) runs either way.
+  model from GS, `cargo test hybrid` checks that the copies match (`GS_REPO`, else `../GroundStation26`). A default
+  run without data flies the made-up motor and the tests that need the private data files (their values or the
+  test vectors) skip with a `SKIPPED (motor data)` line; with `SEDS_MOTOR_DATA_DIR` set they run, and fail if the
+  files do not load. Leave the variable unset for the made-up motor: its GS test-hook value
+  (`hybrid_motor::SYNTHETIC_DATA`) makes GS's vendored tests read the made-up motor against the private vectors.
 * Pace without catch-up: the station leads network time from its own wall clock, and every board's network time
   follows it on virtual time. A bay that fell behind (a slow board boot, host load) and then raced to catch up ran
   every board's clock 3-4x fast for seconds: the boards led the station's network time, named diverged epochs, the

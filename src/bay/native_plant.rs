@@ -35,7 +35,7 @@
 //! mass flow); the descent follows the FC's own pyro outputs (CO2 = drogue, REEF = main) and drifts with the wind
 //! under a canopy, without them the vehicle falls ballistically. The FC barometer reads true ISA pressure
 //! at the geometric altitude (FlightComputer26 baro_agl since 659440e).
-use super::native_physics::{self as phys, BurnStep, Fluids, HybridBurn, LoadCell, Paths};
+use super::native_physics::{self as phys, BurnStep, Fluids, HybridBurn, LoadCell, MotorData, Paths};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -1043,9 +1043,12 @@ impl Plant {
             self.burning = true;
             self.flight.t_launch = t;
             self.event(t, format!("ignition with {:.2} kg of nitrous at {:.0} psig", self.fluids.liquid_kg(), self.fluids.gauge_psi()));
-            if cfg.motor.hybrid() {
-                let p = cfg.motor.hybrid_params(self.fluids.p.tank_volume_m3);
-                let burn = HybridBurn::new(&p, &self.fluids, self.ambient_pa());
+            if let Some((model, data)) = cfg.motor.hybrid_model() {
+                if data == MotorData::Synthetic {
+                    self.event(t, "hybrid motor on GroundStation26's made-up motor (no motor data files offered)".to_string());
+                }
+                let p = cfg.motor.hybrid_params(model, self.fluids.p.tank_volume_m3);
+                let burn = HybridBurn::new(model, &p, &self.fluids, self.ambient_pa());
                 self.burn_step = BurnStep { p_tank: burn.motor.tank_pressure(), pc: self.ambient_pa(), ..Default::default() };
                 self.hybrid = Some(burn);
             }
@@ -1455,8 +1458,8 @@ impl Plant {
                       "of": self.hybrid.as_ref().map(|_| round3(self.burn_step.of)),
                       "fuel_flow_kg_s": self.hybrid.as_ref().map(|_| round3(self.burn_step.mdot_f)),
                       "liner_exposed": self.hybrid.as_ref().map(|_| round3(self.burn_step.liner_exposed)),
-                      "grain": self.cfg.motor.hybrid().then(|| self.cfg.motor.hybrid_grain_name()),
-                      "data": self.cfg.motor.hybrid().then_some(if crate::bay::hybrid_motor::SYNTHETIC_DATA { "synthetic" } else { "real" })},
+                      "grain": self.cfg.motor.hybrid_grain_name(),
+                      "data": self.cfg.motor.data()},
             "dac": {"connector_v": self.dac_out.map(|v| v.map(round3)),
                     "patch": {"dac1": self.patch[0].as_ref().map(|p| json!({"target": p.0, "attenuation": p.1})),
                               "dac2": self.patch[1].as_ref().map(|p| json!({"target": p.0, "attenuation": p.1}))},
@@ -1736,8 +1739,11 @@ mod tests {
 
     #[test]
     fn a_lit_hybrid_burn_drives_the_chamber_pt_and_load_cells_and_empties_the_tank() {
+        // Runs on whatever the plant flies: the private data, else GS's made-up motor (the default no-data run).
+        let (_, data) = phys::plant_motor().unwrap();
         let mut plant = Plant::new(PlantConfig { test_stand: true, ..PlantConfig::default() });
         assert!(plant.cfg.motor.hybrid(), "the hybrid model is the default");
+        assert_eq!(plant.status()["motor"]["data"], data.name());
         plant.fluids.n2o_kg = 6.0;
         let mut io = io();
         io.0.insert(("actuator".into(), 1, 7), 1); // igniter
@@ -1803,13 +1809,23 @@ mod tests {
         assert!(plant.hybrid.is_none() && plant.burned_out);
         assert!((impulse - 9192.0).abs() < 2000.0, "impulse {impulse}");
         assert_eq!(plant.status()["motor"]["model"], "isp");
-        let grain: PlantConfig = serde_json::from_value(json!({"motor": {"hybrid_grain": "cylindrical_preset"}})).unwrap();
-        assert_eq!(grain.motor.hybrid_grain_name(), "cylindrical_preset");
-        assert_eq!(PlantConfig::default().motor.hybrid_grain_name(), crate::bay::hybrid_motor::spec()["flight_grain"].as_str().unwrap());
+        assert_eq!(plant.status()["motor"]["data"], Value::Null, "the Isp model reads no motor data");
+        // the hybrid grain: the configured one when the spec has it, else the flight grain
+        let (model, _) = phys::plant_motor().unwrap();
+        let other = model.spec["grains"].as_object().unwrap().keys().find(|g| *g != model.flight_grain()).unwrap().clone();
+        let grain: PlantConfig = serde_json::from_value(json!({"motor": {"hybrid_grain": other}})).unwrap();
+        assert_eq!(grain.motor.hybrid_grain_name(), Some(other));
+        let unknown: PlantConfig = serde_json::from_value(json!({"motor": {"hybrid_grain": "no-such-grain"}})).unwrap();
+        assert_eq!(unknown.motor.hybrid_grain_name().as_deref(), Some(model.flight_grain()));
+        assert_eq!(PlantConfig::default().motor.hybrid_grain_name().as_deref(), Some(model.flight_grain()));
     }
 
     #[test]
     fn hitl_flight_lights_on_the_pilot_flies_and_descends_on_the_fcs_deployments() {
+        // the apogee window is the real motor's flight grain
+        if phys::real_motor_or_skip().is_none() {
+            return;
+        }
         let mut plant = Plant::new(PlantConfig { require_igniter: false, ..PlantConfig::default() });
         plant.fluids.n2o_kg = 5.6;
         let mut io = io();

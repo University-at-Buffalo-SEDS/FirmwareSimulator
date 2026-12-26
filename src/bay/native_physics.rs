@@ -331,7 +331,9 @@ impl Fluids {
 #[serde(default)]
 pub struct MotorParams {
     /// "hybrid" (default): GroundStation26's physics-based hybrid motor (hybrid_motor.rs, HybridBurn) is the tank's
-    /// authority during the burn. "isp": the delivered-Isp blowdown below (isp_s, of_ratio, impulse_scale, cf_at_m2).
+    /// authority during the burn, on its private data files (`SEDS_MOTOR_DATA_DIR`, else `data/motor_data`;
+    /// GroundStation26 docs/motor-data.md) or, when none are offered, on GS's made-up motor (see [`plant_motor`]).
+    /// "isp": the delivered-Isp blowdown below (isp_s, of_ratio, impulse_scale, cf_at_m2).
     pub model: String,
     /// Hybrid: the grain from the spec's "grains" (vehicle.json motor.hybrid_grain); None = its "flight_grain".
     pub hybrid_grain: Option<String>,
@@ -372,21 +374,105 @@ pub fn recorded_thrust(t_s: f64) -> f64 {
     a.1 + (b.1 - a.1) * (t_s - a.0) / (b.0 - a.0)
 }
 
+/// Where the data of the hybrid model the plant flies came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MotorData {
+    /// The private data files (`SEDS_MOTOR_DATA_DIR`, else `data/motor_data`), at the pinned versions.
+    Real,
+    /// GroundStation26's made-up motor (`hybrid/synthetic/`): no real motor's value, no CEA run.
+    Synthetic,
+}
+
+impl MotorData {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Real => "real",
+            Self::Synthetic => "synthetic",
+        }
+    }
+}
+
+/// The hybrid model the plant flies, chosen from the private files' load result: the real model when it loads;
+/// GS's made-up motor when no real data was offered (`SEDS_MOTOR_DATA_DIR` unset and none of the three files in the
+/// default folder); otherwise the reason the offered files do not load, which stops the run.
+pub fn choose_motor<M>(
+    real: Result<M, String>,
+    data_dir_env: &str,
+    default_dir_has_files: bool,
+    synthetic: impl FnOnce() -> M,
+) -> Result<(M, MotorData), String> {
+    match real {
+        // GS's test hook value: hybrid_motor::loaded() already gave the made-up motor.
+        Ok(m) if data_dir_env == hm::SYNTHETIC_DATA => Ok((m, MotorData::Synthetic)),
+        Ok(m) => Ok((m, MotorData::Real)),
+        Err(why) if !data_dir_env.is_empty() => Err(format!("{} is set and {why}", hm::DATA_DIR_ENV)),
+        Err(why) if default_dir_has_files => Err(why),
+        Err(_) => Ok((synthetic(), MotorData::Synthetic)),
+    }
+}
+
+/// The hybrid model the plant flies and where its data came from (see [`choose_motor`]); read once.
+pub fn plant_motor() -> Result<(&'static hm::Loaded, MotorData), String> {
+    static SYNTHETIC: std::sync::OnceLock<hm::Loaded> = std::sync::OnceLock::new();
+    let env = std::env::var(hm::DATA_DIR_ENV).unwrap_or_default();
+    let default_dir_has_files = env.is_empty()
+        && [hm::SPEC_FILE, hm::CEA_FILE, hm::GRAIN_FILE]
+            .iter()
+            .any(|f| hm::data_dir().join(f).exists());
+    choose_motor(hm::loaded(), &env, default_dir_has_files, || SYNTHETIC.get_or_init(hm::Loaded::synthetic))
+}
+
+/// For tests that need the private data files (their values or the test vectors): the real model, or None after a
+/// `SKIPPED (motor data)` line while the made-up motor flies. Offered files that do not load fail the test.
+#[doc(hidden)]
+pub fn real_motor_or_skip() -> Option<&'static hm::Loaded> {
+    match plant_motor() {
+        Ok((m, MotorData::Real)) => Some(m),
+        Ok((_, MotorData::Synthetic)) => {
+            hm::skip_test(&format!(
+                "the made-up motor is flying; this test needs the private motor data files. Set {} to run it.",
+                hm::DATA_DIR_ENV
+            ));
+            None
+        }
+        Err(why) => panic!("{why}"),
+    }
+}
+
 impl MotorParams {
-    /// The hybrid model burns unless the config asks for the Isp model.
+    /// The config asks for the hybrid model (anything but "isp"): the default.
     pub fn hybrid(&self) -> bool {
         !self.model.eq_ignore_ascii_case("isp")
     }
-    /// The hybrid model's calibrated parameters for this config's grain, on a run tank of `tank_volume_m3`.
-    /// The grain the hybrid model burns: `hybrid_grain` when the spec has it, else the spec's flight grain.
-    pub fn hybrid_grain_name(&self) -> String {
-        match self.hybrid_grain.as_deref().filter(|g| hm::spec()["grains"].get(*g).is_some()) {
-            Some(g) => g.to_string(),
-            None => hm::spec()["flight_grain"].as_str().unwrap_or_default().to_string(),
-        }
+    /// The hybrid model and its data source, when the config asks for it. Offered real data that does not load is
+    /// checked at the bay's start ([`MotorParams::check`]); here it panics with the reason.
+    pub fn hybrid_model(&self) -> Option<(&'static hm::Loaded, MotorData)> {
+        self.hybrid().then(|| plant_motor().unwrap_or_else(|why| panic!("{why}")))
     }
-    pub fn hybrid_params(&self, tank_volume_m3: f64) -> hm::Params {
-        let mut p = hm::calibrated(Some(&self.hybrid_grain_name()));
+    /// Fails, with the reason, when the config asks for the hybrid model and the real data offered does not load.
+    pub fn check(&self) -> Result<(), String> {
+        if self.hybrid() {
+            plant_motor()?;
+        }
+        Ok(())
+    }
+    /// "real" or "synthetic" while the hybrid model is configured, else None.
+    pub fn data(&self) -> Option<&'static str> {
+        self.hybrid_model().map(|(_, d)| d.name())
+    }
+    /// The grain the hybrid model burns: `hybrid_grain` when the spec has it, else the spec's flight grain; None
+    /// with the Isp model.
+    pub fn hybrid_grain_name(&self) -> Option<String> {
+        let (model, _) = self.hybrid_model()?;
+        Some(match self.hybrid_grain.as_deref().filter(|g| model.has_grain(g)) {
+            Some(g) => g.to_string(),
+            None => model.flight_grain().to_string(),
+        })
+    }
+    /// The hybrid model's calibrated parameters for this config's grain, on a run tank of `tank_volume_m3`.
+    pub fn hybrid_params(&self, model: &hm::Loaded, tank_volume_m3: f64) -> hm::Params {
+        let grain = self.hybrid_grain.as_deref().filter(|g| model.has_grain(g));
+        let mut p = model.calibrated(grain).unwrap_or_else(|_| model.flight());
         p.tank_volume_l = tank_volume_m3 * 1000.0;
         p
     }
@@ -424,13 +510,14 @@ pub struct BurnStep {
 #[derive(Clone, Debug)]
 pub struct HybridBurn {
     pub motor: hm::Motor,
+    model: &'static hm::Loaded,
 }
 impl HybridBurn {
-    pub fn new(p: &hm::Params, f: &Fluids, ambient_pa: f64) -> Self {
+    pub fn new(model: &'static hm::Loaded, p: &hm::Params, f: &Fluids, ambient_pa: f64) -> Self {
         let fill_reading = f.n2o_kg / p.fill_scale.max(1e-9);
-        let mut motor = hm::Motor::new(p, hm::data(), fill_reading, f.t_k - 273.15, 0.0, ambient_pa);
+        let mut motor = hm::Motor::new(p, &model.data, fill_reading, f.t_k - 273.15, 0.0, ambient_pa);
         motor.mn = f.n2_kg;
-        Self { motor }
+        Self { motor, model }
     }
     pub fn step(&mut self, f: &mut Fluids, dt: f64, ambient_pa: f64) -> BurnStep {
         let m = &mut self.motor;
@@ -445,7 +532,7 @@ impl HybridBurn {
             if m.done {
                 break;
             }
-            let s = m.step(hm::data(), h, ambient_pa);
+            let s = m.step(&self.model.data, h, ambient_pa);
             impulse += s.thrust * h;
             ox += s.mdot_ox * h;
             fuel += s.mdot_f * h;
@@ -706,16 +793,15 @@ mod tests {
 
     /// The plant's tank at the 2026-11-16 fire (5.65 kg reading, 404.1 psig saturated, about -3 C) burned by the hybrid
     /// model with that fire's circular-port grain: (impulse N s, peak N, burn s, peak chamber psig, tank psig trace).
-    #[cfg(real_motor_data)]
-    pub(crate) fn burn_11_16(dt: f64) -> (f64, f64, f64, f64, Vec<f64>) {
+    pub(crate) fn burn_11_16(model: &'static hm::Loaded, dt: f64) -> (f64, f64, f64, f64, Vec<f64>) {
         let m = MotorParams { hybrid_grain: Some("cylindrical_preset".into()), ..Default::default() };
-        let p = m.hybrid_params(RUN_TANK_VOLUME_M3);
+        let p = m.hybrid_params(model, RUN_TANK_VOLUME_M3);
         let ambient = p.test_ambient_pa;
         let t_k = hm::tsat((404.1 + 14.696) * PSI_PA);
         let mut f = Fluids::new(FluidParams::default(), t_k);
         f.n2o_kg = 5.65 * p.fill_scale;
         f.n2_kg = 0.0; // saturated: no pad
-        let mut burn = HybridBurn::new(&p, &f, ambient);
+        let mut burn = HybridBurn::new(model, &p, &f, ambient);
         let (mut impulse, mut peak, mut peak_pc, mut t, mut on, mut off) = (0.0, 0.0f64, 0.0f64, 0.0, None, 0.0);
         let mut tank = vec![(burn.motor.tank_pressure() - ATM_PA) / PSI_PA];
         while t < 30.0 {
@@ -737,20 +823,49 @@ mod tests {
         (impulse, peak, off - on.unwrap_or(0.0), peak_pc, tank)
     }
 
-    #[cfg(real_motor_data)] // the fire's numbers need the real motor data, not the synthetic placeholders
+    #[test]
+    fn the_made_up_motor_flies_only_when_no_real_data_is_offered() {
+        let synthetic = || "made-up";
+        let missing = || Err::<&str, _>("Motor model unavailable: hybrid_motor.json is missing in /x.".to_string());
+        // nothing offered: the made-up motor flies
+        assert_eq!(choose_motor(missing(), "", false, synthetic), Ok(("made-up", MotorData::Synthetic)));
+        // the real files load (from the variable's folder or the default one)
+        assert_eq!(choose_motor(Ok("real"), "/data", false, synthetic), Ok(("real", MotorData::Real)));
+        assert_eq!(choose_motor(Ok("real"), "", true, synthetic), Ok(("real", MotorData::Real)));
+        // offered files that do not load stop the run, with the reason; never a silent made-up motor
+        let set = choose_motor(missing(), "/data", false, synthetic).unwrap_err();
+        assert!(set.starts_with("SEDS_MOTOR_DATA_DIR is set and Motor model unavailable"), "{set}");
+        assert!(choose_motor(missing(), "", true, synthetic).unwrap_err().contains("is missing"));
+        // GS's test hook value names the made-up motor hybrid_motor::loaded() gives
+        assert_eq!(choose_motor(Ok("made-up"), hm::SYNTHETIC_DATA, false, || unreachable!()).unwrap().1, MotorData::Synthetic);
+    }
+
     #[test]
     fn hybrid_motor_burns_the_11_16_fire_from_the_plant_tank() {
-        // measured: 9.19 kN s (tools/flight_profile/motors/testfire_20261116.json), 5.65 s, about 3.3 kN peak
-        let (impulse, peak, burn, peak_pc, tank) = burn_11_16(0.01);
-        assert!((impulse - 9192.0).abs() < 0.1 * 9192.0, "impulse {impulse}");
-        assert!(burn > 4.5 && burn < 7.0, "burn {burn} s");
-        assert!(peak > 2000.0 && peak < 4500.0, "peak {peak} N");
-        assert!(peak_pc > 150.0 && peak_pc < 600.0, "peak chamber {peak_pc} psig");
+        // The plant's tank burned by the flown model against the private vectors' expected 11-16 burn (the model's
+        // results are private, so no value is written here; GS hybrid/tests.rs the_prior_model_on_the_2026_11_16_fire).
+        // The plant's tank and sub-stepping differ a little from simulate(), so each check allows at least 5 %.
+        let Some(model) = super::real_motor_or_skip() else {
+            return;
+        };
+        let vectors: serde_json::Value =
+            serde_json::from_str(&hm::read_data_file(&hm::data_dir(), hm::VECTORS_FILE).unwrap()).unwrap();
+        let expected = &vectors["expected"]["fire_20261116"];
+        assert!(expected.is_object(), "{} has no expected.fire_20261116", hm::VECTORS_FILE);
+        let check = |got: f64, key: &str| {
+            let (want, tol) = (expected[key][0].as_f64().unwrap(), expected[key][1].as_f64().unwrap());
+            let rel = (got - want) / want.abs().max(1e-12);
+            assert!(rel.abs() <= tol.max(0.05), "{key}: {:+.1} % off the expected burn (tolerance {:.1} %)", rel * 100.0, tol.max(0.05) * 100.0);
+        };
+        let (impulse, peak, burn, peak_pc, tank) = burn_11_16(model, 0.01);
+        check(impulse, "impulse_ns");
+        check(burn, "burn_time_s");
+        assert!(peak > 0.0 && peak_pc > 0.0, "thrust and chamber pressure");
         assert!((tank[0] - 404.1).abs() < 10.0, "starts at the fire's 404 psig: {}", tank[0]);
         assert!(tank[tank.len() / 2] < tank[0] - 50.0 && *tank.last().unwrap() < 20.0, "falls: {} -> {}", tank[0], tank.last().unwrap());
         // the plant's 10 ms step sub-steps the motor at 5 ms: the same burn as stepping at 5 ms
-        let (fine, ..) = burn_11_16(0.005);
-        assert!((impulse - fine).abs() < 0.01 * fine, "{impulse} vs {fine}");
+        let (fine, ..) = burn_11_16(model, 0.005);
+        assert!((impulse - fine).abs() < 0.01 * fine, "{:+.2} % between 10 ms and 5 ms steps", (impulse - fine) / fine * 100.0);
     }
 
     #[test]

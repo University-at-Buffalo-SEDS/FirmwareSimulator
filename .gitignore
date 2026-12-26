@@ -42,8 +42,8 @@ $RECYCLE.BIN/
 # Recorded test data stays in git.
 !**/*fixtures*/**/*.log
 
-# The team's motor data (CEA tables, motor design): local only, never in git; build.rs falls back to
-# src/bay/model/synthetic/ without them.
+# The hybrid motor model's private data files (GroundStation26 docs/motor-data.md): never in git.
+/data/motor_data/
 /src/bay/model/hybrid_motor.json
 /src/bay/model/sweet_v6_cea.json
 /src/bay/model/sweet_v6_grain.json

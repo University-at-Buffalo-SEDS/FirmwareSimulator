@@ -399,6 +399,11 @@ pub fn run_native(topology_path: &Path, config_path: &Path) -> Result<()> {
         .with_context(|| format!("reading {}", topology_path.display()))?;
     let cfg: NativeConfig = serde_json::from_str(&fs::read_to_string(config_path)?)
         .with_context(|| format!("reading {}", config_path.display()))?;
+    // Offered motor data that does not load stops the run here, before any board starts; with none offered the
+    // plant flies GS's made-up motor (native_physics::plant_motor).
+    if let Some(plant) = &cfg.plant {
+        plant.motor.check().map_err(|why| anyhow::anyhow!("plant motor: {why}"))?;
+    }
     fs::create_dir_all(&cfg.scratch)?;
     let live = cfg.diagnostics.join("bay-live-native");
     fs::create_dir_all(&live)?;
