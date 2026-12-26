@@ -336,7 +336,53 @@ pub struct RebootEvent {
     pub node: String,
     /// One-based sample number after which the reset is applied.
     pub after_sample: usize,
+    /// Reset cause the firmware reads back from RCC.
+    #[serde(default)]
+    pub cause: RebootCause,
 }
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RebootCause {
+    /// Machine reset with no recorded cause (the existing reboot).
+    #[default]
+    Cold,
+    /// The independent watchdog expired: RCC keeps its IWDG reset flag for
+    /// the firmware, and SRAM and the backup domain keep their contents, as
+    /// for any reset that is not a power loss. Firmware nodes on STM32 only.
+    Watchdog,
+}
+fn render_reboot(
+    reboot: &RebootEvent,
+    architecture: crate::core::ArchitectureKind,
+    elf: &Path,
+    (msp, pc, vtor): (u32, u32, u32),
+    after_sample: usize,
+) -> Result<String> {
+    use crate::core::ArchitectureKind as Kind;
+    let mut script = format!("mach set \"{}\"\n", safe(&reboot.node));
+    if reboot.cause == RebootCause::Watchdog {
+        ensure!(
+            matches!(
+                architecture,
+                Kind::Stm32g4 | Kind::Stm32h5 | Kind::Stm32h7 | Kind::Stm32u5
+            ),
+            "watchdog reboot of {} needs an STM32 G4/H5/H7/U5 RCC model, not {architecture}",
+            reboot.node
+        );
+        // What the IWDG model's expiry does: record the cause in RCC (kept
+        // until firmware clears RMVF), then reset the machine. The reset
+        // keeps SRAM and the backup domain, as a watchdog reset does.
+        script += "rcc NoteWatchdogReset\n";
+    }
+    script += &format!(
+        "machine Reset\nsysbus LoadSymbolsFrom @{}\ncpu SetRegister 13 0x{msp:08x}\ncpu PC 0x{pc:08x}\ncpu VectorTableOffset 0x{vtor:08x}\necho \"SEDS_BAY_REBOOT {} {after_sample}\"\n",
+        elf.display(),
+        safe(&reboot.node),
+    );
+    Ok(script)
+}
+
 #[derive(Debug, Deserialize)]
 pub struct PicoRestartEvent {
     pub link: String,
@@ -1530,6 +1576,12 @@ fn prepare(topology_path: &Path, board_only: bool) -> Result<PreparedBay> {
             reboot.node
         );
         ensure!(
+            reboot.cause == RebootCause::Cold
+                || topology.nodes.iter().any(|node| node.name == reboot.node),
+            "watchdog reboot of {} needs a firmware node",
+            reboot.node
+        );
+        ensure!(
             reboot.after_sample > 0 && reboot.after_sample < topology.sample_count,
             "reboot for {} must occur after samples 1..{}",
             reboot.node,
@@ -2142,16 +2194,12 @@ pub fn run(topology_path: &Path) -> Result<BayReport> {
                 && topology.nodes.iter().any(|node| node.name == event.node)
         }) {
             let (msp, pc, vtor, elf) = &node_reset_vectors[&reboot.node];
-            script += &format!(
-                "mach set \"{}\"\nmachine Reset\nsysbus LoadSymbolsFrom @{}\ncpu SetRegister 13 0x{:08x}\ncpu PC 0x{:08x}\ncpu VectorTableOffset 0x{:08x}\necho \"SEDS_BAY_REBOOT {} {}\"\n",
-                safe(&reboot.node),
-                elf.display(),
-                msp,
-                pc,
-                vtor,
-                safe(&reboot.node),
-                sample + 1
-            );
+            let architecture = node_layouts
+                .iter()
+                .find(|(name, _)| name == &reboot.node)
+                .map(|(_, layout)| layout.architecture)
+                .expect("validated reboot node");
+            script += &render_reboot(reboot, architecture, elf, (*msp, *pc, *vtor), sample + 1)?;
         }
         // Publish the sample only after its fault/recovery and reboot events
         // have been applied. Host validators can then inject work into the
@@ -4072,6 +4120,65 @@ mod pico_fi_tests {
         assert_eq!(
             &next_host_i2c_slot(&mut state)[18..23],
             &[0xa5, 0x5a, 1, 0, 42]
+        );
+    }
+
+    #[test]
+    fn watchdog_reboot_flags_rcc_before_the_reset_and_cold_reboot_does_not() {
+        let event = |cause: &str| -> RebootEvent {
+            let mut value = serde_json::json!({"node": "flight", "after_sample": 3});
+            if !cause.is_empty() {
+                value["cause"] = serde_json::json!(cause);
+            }
+            serde_json::from_value(value).unwrap()
+        };
+        use crate::core::ArchitectureKind as Kind;
+        let elf = Path::new("/nodes/flight/fw.elf");
+        let vectors = (0x2002_0000, 0x0800_4101, 0x0800_4000);
+        let cold = event("");
+        assert_eq!(cold.cause, RebootCause::Cold);
+        let cold = render_reboot(&cold, Kind::Stm32h5, elf, vectors, 3).unwrap();
+        assert!(!cold.contains("NoteWatchdogReset"));
+        let watchdog = event("watchdog");
+        let script = render_reboot(&watchdog, Kind::Stm32h5, elf, vectors, 3).unwrap();
+        let flag = script.find("rcc NoteWatchdogReset\n").unwrap();
+        let reset = script.find("machine Reset\n").unwrap();
+        assert!(script.starts_with("mach set \"flight\"\n") && flag < reset);
+        assert_eq!(
+            script[reset..],
+            cold[cold.find("machine Reset\n").unwrap()..],
+            "same reset vector, symbols and marker as a cold reboot"
+        );
+        assert!(script.ends_with("echo \"SEDS_BAY_REBOOT flight 3\"\n"));
+        // The runtime-supplied STM32 platform has no known RCC model name.
+        assert!(render_reboot(&watchdog, Kind::Stm32, elf, vectors, 3).is_err());
+        assert!(serde_json::from_value::<RebootEvent>(
+            serde_json::json!({"node": "flight", "after_sample": 3, "cause": "brownout"})
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn watchdog_reboot_of_a_host_node_is_refused() {
+        let scratch = tempfile::tempdir().unwrap();
+        let topology = scratch.path().join("topology.json");
+        fs::write(
+            &topology,
+            serde_json::to_vec(&serde_json::json!({
+                "name": "watchdog-host",
+                "virtual_time_ms": 4000,
+                "sample_count": 4,
+                "nodes": [{"name": "flight", "layout": "missing.json", "firmware_root": "."}],
+                "host_nodes": [{"name": "groundstation", "binary": "/bin/true", "serial_links": []}],
+                "reboots": [{"node": "groundstation", "after_sample": 2, "cause": "watchdog"}]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let error = prepare(&topology, false).err().unwrap();
+        assert!(
+            format!("{error:#}").contains("watchdog reboot of groundstation needs a firmware node"),
+            "{error:#}"
         );
     }
 

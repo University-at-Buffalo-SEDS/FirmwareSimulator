@@ -198,7 +198,9 @@ register sequence, driven by an independent 32 kHz virtual clock. Configuration
 latches synchronously. A timeout resets the machine and preserves RCC's IWDG
 reset-cause flag until firmware clears RMVF. The model's reset counter survives
 resets; unexpected `SEDS_IWDG_RESET` events fail single-board and linked-bay
-qualification rather than hide a stopped task behind a reboot.
+qualification rather than hide a stopped task behind a reboot. A bay reboot
+with `"cause": "watchdog"` gives the firmware the same reset cause on purpose,
+at a chosen sample, without failing the run (see `docs/usage.md`).
 
 The register contract tests protected writes, feed timing, /4 and /256
 prescalers, all three MCU reset-flag offsets, flag clearing and inactive reloads.

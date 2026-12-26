@@ -363,6 +363,39 @@ fault diagnostics remain available. Firmware should expose a boot-only probe
 for the value read from persistent storage; checking only the eventual GPIO or
 network cache can hide a failed local restore after network synchronization.
 
+Add `"cause": "watchdog"` to a firmware node's reboot to model an independent
+watchdog reset instead of a reset with no recorded cause: before the same
+machine reset, the RCC model records IWDGRSTF (kept until firmware clears
+RMVF), as the IWDG model's own expiry does. SRAM and the RTC backup domain keep
+their contents across every bay reboot, as across any reset that is not a
+power loss, so firmware that keeps retained RAM can be tested resuming from
+it. The cause is available on STM32 G4, H5, H7 and U5 layouts. Like every bay
+reboot it restarts the application at its reset vector; a bootloader is not
+run.
+
+### Flight Computer watchdog reset in flight
+
+`scripts/test-fc-inflight-watchdog.py` flies the real Flight Computer image
+alone on the deterministic flight profile and resets it with a watchdog cause
+between liftoff and apogee (default T+12 s, in coast). It passes only when the
+retained flight checkpoint survives the reset, the FC resumes the flight
+(`g_fc_watchdog_resumed` 1, rejected 0) without returning to Startup, Postinit,
+Armed or Launch, and the drogue fires exactly once. Build the FC with the
+sim-only `scripts/fixtures/fc-sim-inflight-launch.patch` (never committed to
+the FC): on a power-on boot it delivers Postinit and Launch like accepted
+network commands at `SIM_SELF_LAUNCH_MS` (default 30 s) and keeps the ground
+heartbeat fresh in place of the station.
+
+```sh
+patch -p1 -d FlightComputer26 < scripts/fixtures/fc-sim-inflight-launch.patch
+(cd FlightComputer26 && ./build.py build --release --image firmware --no-sign)
+scripts/test-fc-inflight-watchdog.py evidence/fc-wdg --flight FlightComputer26 \
+  --image "$SIM_IMAGE"
+```
+
+`result.json` in the evidence directory lists every check, the FC state at
+each sample and the resume diagnostics.
+
 ### DAQ 50 kg input selection
 
 `scripts/test-kg50-input-sync.py` runs the real DAQ and gateway firmware against
