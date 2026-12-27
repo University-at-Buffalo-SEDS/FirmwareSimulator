@@ -10,6 +10,8 @@ Reads and wall time do not fabricate ticks. Backup configuration/counter survive
 ordinary/IWDG resets; backup-domain reset clears them. RCC selection cannot be
 silently stolen from another clock owner. LSE readiness follows enable, but RTC
 calendar, LSE counting, alarms and UTC/calendar conversion are outside this subset.
+The TAMP backup registers next to it (`0x44007C00`) are a separate model; see
+[h5-backup-registers.md](h5-backup-registers.md).
 
 Run the actual-source register contracts offline with the cached .NET test image:
 

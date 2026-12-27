@@ -28,9 +28,11 @@ COPY --from=sim /firmware-sim /usr/local/bin/firmware-sim
 COPY sim/renode/peripherals/SedsStm32Adc.cs /opt/firmware-sim/renode/peripherals/SedsStm32Adc.cs
 COPY sim/renode/peripherals/SedsSpiSensors.cs /opt/firmware-sim/renode/peripherals/SedsSpiSensors.cs
 
-# Flight watchdog recovery uses the real H5 backup-domain RTC register model.
+# Flight watchdog recovery uses the real H5 backup-domain RTC register model;
+# the FC ABORT latch uses the H5 TAMP backup registers.
 COPY sim/renode/peripherals/SedsStm32System.cs /opt/firmware-sim/renode/peripherals/SedsStm32System.cs
 COPY sim/renode/peripherals/SedsStm32G4Tamp.cs /opt/firmware-sim/renode/peripherals/SedsStm32G4Tamp.cs
 COPY sim/renode/platforms/stm32g491.repl /opt/firmware-sim/renode/platforms/stm32g491.repl
 COPY sim/renode/peripherals/SedsStm32H5Rtc.cs /opt/firmware-sim/renode/peripherals/SedsStm32H5Rtc.cs
+COPY sim/renode/peripherals/SedsStm32H5Tamp.cs /opt/firmware-sim/renode/peripherals/SedsStm32H5Tamp.cs
 COPY sim/renode/platforms/stm32h523.repl /opt/firmware-sim/renode/platforms/stm32h523.repl

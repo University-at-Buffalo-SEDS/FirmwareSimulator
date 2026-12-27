@@ -22,6 +22,14 @@ rtc: Timers.SedsStm32H5Rtc @ sysbus 0x44007800
     pwr: pwr
     preinit:
         include @/opt/firmware-sim/renode/peripherals/SedsStm32H5Rtc.cs
+// TAMP backup registers, non-secure alias (RM0481 APB3 + 0x7C00; CMSIS
+// TAMP_BASE_NS). The FC is built without TrustZone, so TAMP is TAMP_NS; the
+// secure alias 0x54007C00 is unused. The FC's ABORT latch uses BKP30R/BKP31R.
+tamp: Miscellaneous.SedsStm32H5Tamp @ sysbus 0x44007C00
+    rcc: rcc
+    pwr: pwr
+    preinit:
+        include @/opt/firmware-sim/renode/peripherals/SedsStm32H5Tamp.cs
 gpio: GPIOPort.SedsStm32GpioBank @ sysbus 0x42020000
     ports: 8
     preinit:
