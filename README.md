@@ -130,7 +130,7 @@ bash scripts/test-image.sh firmware-simulator:local
 `build.py image` labels the image with the checkout's commit
 (`org.opencontainers.image.revision`, `-dirty` for uncommitted changes) and its
 UTC commit time (`edu.buffalo.seds.firmware-sim.commit-time`). Board runners
-reuse local tags such as `local-dev-v0.4.20` across simulator revisions; they
+reuse local tags such as `local-dev-v0.4.21` across simulator revisions; they
 read these labels and refuse an image older than the simulator revision their
 layout requires. A plain `docker build` must pass the same values with
 `--build-arg SOURCE_REVISION=... --build-arg SOURCE_COMMIT_TIME=...`; without
@@ -138,7 +138,7 @@ them the labels are empty and runners fall back to the image creation time.
 
 The image builds the GroundStation backend from a pinned GroundStation26 dev
 commit (`GROUNDSTATION_REF`) with a pinned SEDSnet release
-(`GROUNDSTATION_SEDSNET_RELEASE`, currently 10.0.1, the release on SEDSnet main
+(`GROUNDSTATION_SEDSNET_RELEASE`, currently 11.0.0, the release on SEDSnet main
 that the boards build against). Both are pinned rather than floating so a
 rebuild cannot silently reuse a cached backend layer from an older dev; bump
 them, and the package version, when GroundStation or the SEDSnet wire format
@@ -151,7 +151,7 @@ Other GroundStation refs or SEDSnet releases can be selected with the
 `GROUNDSTATION_REF` and `GROUNDSTATION_SEDSNET_RELEASE` Docker build arguments. Test AMD64 and ARM64
 images on their native hosts before publishing the combined release manifest.
 
-Candidate host builds can verify their actual Cargo selection with `python3 scripts/verify-sedsnet-source.py --workspace /path/to/GroundStation26 --source /path/to/SEDSnet --update-lock`. Run subsequent Cargo checks with the same path-patch configuration. Image tests read the bundled SDK source proof; `EXPECTED_SEDSNET_VERSION=10.0.1` requires that exact version.
+Candidate host builds can verify their actual Cargo selection with `python3 scripts/verify-sedsnet-source.py --workspace /path/to/GroundStation26 --source /path/to/SEDSnet --update-lock`. Run subsequent Cargo checks with the same path-patch configuration. Image tests read the bundled SDK source proof; `EXPECTED_SEDSNET_VERSION=11.0.0` requires that exact version.
 
 Version 0.4.14 validation and publication are tracked in the [manual image record](docs/qualification-status.md).
 
