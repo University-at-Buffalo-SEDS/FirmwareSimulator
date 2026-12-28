@@ -1,5 +1,7 @@
 """Checks of scripts/test-fc-inflight-watchdog.py on synthetic probe samples."""
 import importlib.util
+import json
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -86,6 +88,27 @@ class InflightWatchdogChecks(unittest.TestCase):
             series['retained_flight0_sequence'][i] = (0xFFFFFFF0 + 2 * i) & 0xFFFFFFFF
             series['retained_flight1_sequence'][i] = (0xFFFFFFF1 + 2 * i) & 0xFFFFFFFF
         self.assertEqual(self.failures(series), [])
+
+
+class FlightTreeLayout(unittest.TestCase):
+    def tree(self, root, subdir):
+        Path(root, 'sim').mkdir()
+        Path(root, 'sim', 'board.json').write_text(json.dumps({'artifacts': {
+            'elf': 'build/Release/FlightComputer26.elf', 'factory': 'build/Release/FlightComputer26.factory.bin'}}))
+        Path(root, 'build', subdir).mkdir(parents=True)
+
+    def test_a_sim_test_folder_build_is_used(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.tree(root, 'Release-SimTest')
+            artifacts = inflight.artifact_layout(Path(root))['artifacts']
+            self.assertEqual(artifacts['elf'], 'build/Release-SimTest/FlightComputer26.elf')
+            self.assertEqual(artifacts['factory'], 'build/Release-SimTest/FlightComputer26.factory.bin')
+
+    def test_an_older_tree_keeps_build_release(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.tree(root, 'Release')
+            self.assertEqual(inflight.artifact_layout(Path(root))['artifacts']['elf'],
+                             'build/Release/FlightComputer26.elf')
 
 
 if __name__ == '__main__':

@@ -13,7 +13,10 @@ be flashed, so this never touches a checkout:
      SIM_SELF_LAUNCH_MS (the patch has no default and refuses to compile
      without that header and without SEDS_FIRMWARE_SIM_TEST=1);
   3. builds it with SEDS_FIRMWARE_SIM_TEST=1 (`build.py build --release`)
-     and leaves SIM-ONLY-DO-NOT-FLASH.txt beside the build.
+     and leaves SIM-ONLY-DO-NOT-FLASH.txt beside the build. FC trees whose
+     build.py keeps simulator images in build/*-SimTest (and refuses them
+     anywhere else) build into build/Release-SimTest; older trees into
+     build/Release.
 
 Signing: never --no-sign. With SEDS_FIRMWARE_SIM_TEST=1 the FC's
 cmake/launchcore_signing.py picks its simulator mode
@@ -35,6 +38,8 @@ DEFAULT_PATCH = HERE / 'fixtures' / 'fc-sim-inflight-launch.patch'
 MARKER = 'SIM-ONLY-DO-NOT-FLASH.txt'
 # No --no-sign: SEDS_FIRMWARE_SIM_TEST=1 selects the FC's simulator test key.
 BUILD_COMMAND = ['build.py', 'build', '--release']
+# FC build.py builds SEDS_FIRMWARE_SIM_TEST images only into build/*-SimTest.
+SIM_BUILD_SUBDIR = 'Release-SimTest'
 TEST_KEY_LINE = 'LaunchCore signing: simulator build: throwaway test key'
 
 
@@ -84,12 +89,19 @@ def check_build_log(text, log='the build log'):
         raise SystemExit(f'FC build was not signed with the simulator test key, see {log}')
 
 
+def build_command(out):
+    """BUILD_COMMAND, into SIM_BUILD_SUBDIR for FC trees with the -SimTest rule."""
+    script = Path(out) / 'build.py'
+    text = script.read_text(errors='replace') if script.is_file() else ''
+    return BUILD_COMMAND + (['--build-subdir', SIM_BUILD_SUBDIR] if 'SIM_TEST_SUFFIX' in text else [])
+
+
 def build(out, log):
     check_test_key_support(out)
     env = dict(os.environ, SEDS_FIRMWARE_SIM_TEST='1')
     with open(log, 'w') as handle:
         # No terminal: a build that asked for a passphrase would be a team-key build.
-        rc = subprocess.run([sys.executable, *BUILD_COMMAND], cwd=out, env=env, stdin=subprocess.DEVNULL,
+        rc = subprocess.run([sys.executable, *build_command(out)], cwd=out, env=env, stdin=subprocess.DEVNULL,
                             stdout=handle, stderr=subprocess.STDOUT).returncode
     if rc:
         raise SystemExit(f'FC sim build failed (rc {rc}), see {log}')

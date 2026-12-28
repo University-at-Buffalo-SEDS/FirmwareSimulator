@@ -389,7 +389,10 @@ be flashed, and the patch is never applied to an FC checkout. Give the script
 the checkout: `scripts/build-fc-sim-image.py` exports the commit into a
 throwaway copy inside the evidence folder, applies the patch, writes
 `SIM_SELF_LAUNCH_MS` (the patch has no default) and builds with
-`SEDS_FIRMWARE_SIM_TEST=1`. Without that option (FC `CMakeLists.txt`, OFF by
+`SEDS_FIRMWARE_SIM_TEST=1`, into `build/Release-SimTest` for FC trees whose
+`build.py` keeps simulator images in `build/*-SimTest` (it refuses them in
+`build/Release`), else `build/Release`; the watchdog test boots whichever the
+build used. Without that option (FC `CMakeLists.txt`, OFF by
 default) or without the launch time the patched source does not compile. The
 build is never `--no-sign`: under `SEDS_FIRMWARE_SIM_TEST=1` the FC signs with
 its throwaway simulator key (`LAUNCHCORE_SIGNING_TEST_KEY`, made in the build

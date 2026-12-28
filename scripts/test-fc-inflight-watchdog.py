@@ -77,8 +77,21 @@ def symbols(elf):
     return {line.split()[2] for line in out.splitlines() if len(line.split()) == 3}
 
 
-def flight_layout(root):
+def artifact_layout(root):
+    """sim/board.json with the artifacts in the folder the sim build used:
+    build/Release-SimTest for FC trees that keep simulator images there
+    (scripts/build-fc-sim-image.py), else build/Release."""
     layout = json.loads((root / 'sim' / 'board.json').read_text())
+    if (root / 'build' / 'Release-SimTest').is_dir():
+        for key, value in layout.get('artifacts', {}).items():
+            parts = Path(value).parts
+            if len(parts) >= 3 and parts[:2] == ('build', 'Release'):
+                layout['artifacts'][key] = str(Path('build', 'Release-SimTest', *parts[2:]))
+    return layout
+
+
+def flight_layout(root):
+    layout = artifact_layout(root)
     names = symbols(root / layout['artifacts']['elf'])
     probes = [p for p in layout['execution'].get('memory_probes', [])
               if 'stack' in p['name'] and p.get('symbol') in names]

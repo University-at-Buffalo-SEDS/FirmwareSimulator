@@ -105,6 +105,17 @@ class SimSigning(unittest.TestCase):
         self.assertNotIn('--no-sign', build_fc_sim.BUILD_COMMAND)
         self.assertEqual(build_fc_sim.BUILD_COMMAND, ['build.py', 'build', '--release'])
 
+    def test_an_fc_with_the_sim_test_folder_rule_builds_there(self):
+        # FC build.py builds SEDS_FIRMWARE_SIM_TEST images only into
+        # build/*-SimTest and refuses them in build/Release.
+        with tempfile.TemporaryDirectory() as out:
+            Path(out, 'build.py').write_text('SIM_TEST_SUFFIX         = "-SimTest"\n')
+            command = build_fc_sim.build_command(out)
+            self.assertEqual(command, ['build.py', 'build', '--release', '--build-subdir', 'Release-SimTest'])
+            self.assertEqual(build_fc_sim.SIM_BUILD_SUBDIR, 'Release-SimTest')
+            Path(out, 'build.py').write_text('# older FC tree\n')
+            self.assertEqual(build_fc_sim.build_command(out), ['build.py', 'build', '--release'])
+
     def test_the_log_must_show_the_simulator_key(self):
         build_fc_sim.check_build_log(self.SIM_LOG)
         for bad in (
