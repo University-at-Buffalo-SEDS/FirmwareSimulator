@@ -87,8 +87,11 @@ One repository-linked image contains every bundled descriptor and platform profi
 The linked gate requires GroundStation to discover and canonically label all
 seven board nodes, assign nonzero application traffic to each originating
 sender, and correlate a routed Valve command with its matching returned state
-ACK. On Docker hosts that cannot create bridge interfaces, set
-`SEDS_FIRMWARE_SIM_DOCKER_NETWORK=host` when invoking a board test.
+ACK. Bridge networking is the default and is what qualification uses. Only on
+Docker hosts that cannot create bridge interfaces, set
+`SEDS_FIRMWARE_SIM_DOCKER_NETWORK=host` when invoking a board test; the linked
+GroundStation then needs permission to bind port 443, or the network stage
+fails.
 
 To qualify the complete system from a fresh simulator checkout without manually
 cloning any board repositories, run:

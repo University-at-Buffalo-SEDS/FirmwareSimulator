@@ -274,6 +274,22 @@ class RouteRecoveryTests(unittest.TestCase):
                     recovery.main()
                 self.assertEqual(runs, [(False, None), (True, duration)])
 
+    def test_docker_network_defaults_to_bridge_and_allows_override(self):
+        for preset, expected in ((None, "bridge"), ("host", "host")):
+            with self.subTest(preset=preset), tempfile.TemporaryDirectory() as tmp:
+                seen = []
+                suite = SimpleNamespace(load_layout_for_build=mock.Mock())
+                suite.run_network_simulation = lambda *args, **kwargs: seen.append(
+                    recovery.os.environ.get("SEDS_FIRMWARE_SIM_DOCKER_NETWORK"))
+                specification = SimpleNamespace(loader=mock.Mock())
+                env = {} if preset is None else {"SEDS_FIRMWARE_SIM_DOCKER_NETWORK": preset}
+                with mock.patch.object(recovery.importlib.util, "spec_from_file_location", return_value=specification), \
+                     mock.patch.object(recovery.importlib.util, "module_from_spec", return_value=suite), \
+                     mock.patch.dict(recovery.os.environ, env, clear=True), \
+                     mock.patch("sys.argv", ["test-route-recovery", "--workspace", tmp, "--image", "candidate"]):
+                    recovery.main()
+                self.assertEqual(seen[0], expected)
+
     def test_soak_only_keeps_full_duration_and_does_not_run_short_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
             runs = []

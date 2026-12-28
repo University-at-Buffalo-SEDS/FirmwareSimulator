@@ -587,7 +587,7 @@ def main():
                       SEDS_FIRMWARE_SIM_IMAGE=args.image, SEDS_FIRMWARE_SIM_SKIP_BUILD="1",
                       SEDS_FIRMWARE_SIM_NETWORK_TIME_MS=str(args.fill_duration_ms) if args.hardware_fill_profile else ("40000" if args.disconnect_node else "16000"),
                       SEDS_FIRMWARE_SIM_NETWORK_SAMPLES=str(args.fill_duration_ms//10000) if args.hardware_fill_profile else ("10" if args.disconnect_node else "6"),
-                      SEDS_FIRMWARE_SIM_DOCKER_NETWORK="host")
+                      SEDS_FIRMWARE_SIM_DOCKER_NETWORK=os.environ.get("SEDS_FIRMWARE_SIM_DOCKER_NETWORK") or "bridge")
     os.environ.pop("SEDS_FIRMWARE_SIM_SOURCE", None)
     container = f"seds-route-recovery-{os.getpid()}"
     def run(command, label):

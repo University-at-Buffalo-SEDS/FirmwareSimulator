@@ -67,9 +67,10 @@ unavailable, it reuses a previously built local image or shallow-clones
 `FirmwareSimulator/main` and builds one. A sibling checkout is not selected
 implicitly. Set `SEDS_FIRMWARE_SIM_IMAGE` to select another published image, or
 `SEDS_FIRMWARE_SIM_SOURCE` to build a particular local checkout.
-On restricted Docker installations that cannot create bridge interfaces, set
-`SEDS_FIRMWARE_SIM_DOCKER_NETWORK=host`; normal Docker hosts should leave it
-unset.
+Bridge networking is the default and is what qualification uses; leave it unset.
+Only on restricted Docker installations that cannot create bridge interfaces,
+set `SEDS_FIRMWARE_SIM_DOCKER_NETWORK=host`; the linked GroundStation then
+needs permission to bind port 443, or the network stage fails.
 
 ## Board layout
 
