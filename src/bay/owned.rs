@@ -720,7 +720,7 @@ pub fn start_owned_board_only(
     identity.update(prepared.scratch.path().as_os_str().as_encoded_bytes());
     identity.update(prepared.script.as_bytes());
     let load = Arc::new(LoadObservation {
-        marker: format!("SEDS_OWNED_LOAD_READY {:x}", identity.finalize()),
+        marker: format!("SEDS_OWNED_LOAD_READY {}", hex(&identity.finalize())),
         observed: OnceLock::new(),
     });
     #[cfg(test)]
@@ -821,7 +821,11 @@ fn digest(path: &Path) -> Result<String> {
         }
         hash.update(&bytes[..n]);
     }
-    Ok(format!("{:x}", hash.finalize()))
+    Ok(hex(&hash.finalize()))
+}
+/// Lower-case hexadecimal of a digest.
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 // Preserve exact launch inputs in this owner's private namespace before any
 // process escapes. Model sources are copied, not read again through ambient paths.
@@ -930,7 +934,7 @@ fn manifest(prepared: &PreparedBay, config: &BoardOnlyConfig) -> Result<BuildMan
     let mut files = vec![
         BuildFile {
             relative_role: "topology".into(),
-            sha256: format!("{:x}", Sha256::digest(&prepared.topology_bytes)),
+            sha256: hex(&Sha256::digest(&prepared.topology_bytes)),
         },
         BuildFile {
             relative_role: "renode".into(),

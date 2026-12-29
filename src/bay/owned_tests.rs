@@ -395,8 +395,8 @@ fn actual_emitted_board_only_script_omits_host_wait_and_legacy_keeps_it() {
         "ACTUAL_EMITTED_SCRIPT_POLICY {}",
         serde_json::json!({
         "actual_maintained_preparations":2,"processes_spawned":0,"board_only_sleep5":0,"legacy_sleep5":1,
-        "board_script_sha256":format!("{:x}", Sha256::digest(board.script.as_bytes())),
-        "legacy_script_sha256":format!("{:x}", Sha256::digest(legacy.script.as_bytes())),
+        "board_script_sha256":hex(&Sha256::digest(board.script.as_bytes())),
+        "legacy_script_sha256":hex(&Sha256::digest(legacy.script.as_bytes())),
         "note":"Actual same required7ELFs/layouts; legacy hostbinary validated but never spawned; clock/model bytes unchanged"})
     );
 }
